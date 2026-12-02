@@ -1,0 +1,46 @@
+{
+  "bereit": [
+    "Bereit zur Abfahrt - Motor läuft!",
+    "Kaffee steht, Türen zu, los geht's!",
+    "Frische Schicht, frischer Asphalt!",
+    "Linie geladen - gute Fahrt!"
+  ],
+  "top": [
+    "Pünktlich wie ein Schweizer Uhrwerk!",
+    "Fahrplan? Auswendig gelernt!",
+    "Besser fährt nicht mal der Autopilot!",
+    "Fahrgäste stellen ihre Uhren nach dir!",
+    "Meisterklasse am Lenkrad!",
+    "Kein einziger Sprint zur Haltestelle nötig!"
+  ],
+  "zu_frueh": [
+    "Turbo-Pilot - Omas rennen noch hinterher!",
+    "Bus oder Formel 1? Kurz mal durchatmen!",
+    "Zu früh ist auch nicht pünktlich, Rennfahrer!",
+    "Die Fahrgäste winken noch von der Ecke!",
+    "Schneller als der eigene Schatten!",
+    "Haltestellen-Speedrun neuer Rekord!"
+  ],
+  "sehr_spaet": [
+    "Besser spät als nie - Hauptsache heile!",
+    "Der Verkehr war schuld, ganz sicher!",
+    "Zeit ist eh nur eine Empfehlung!",
+    "Immerhin sind alle noch angekommen!",
+    "Nächste Runde holen wir das wieder rein!",
+    "Entspannte Sightseeing-Tour durch die Stadt!"
+  ],
+  "solide": [
+    "Solide Schicht - Fahrgäste zufrieden!",
+    "Ruhig gefahren, sauber abgeliefert!",
+    "Guter Job - Pause verdient!",
+    "Alles im grünen Bereich!",
+    "Ordentliche Tour ohne großes Drama!"
+  ],
+  "abenteuer": [
+    "Abenteuerfahrt - Hauptsache angekommen!",
+    "Wilde Schicht, aber der Bus lebt noch!",
+    "Fahrplan war heute eher ein Vorschlag!",
+    "Nerven aus Stahl im Stadtverkehr!",
+    "Kein Tag wie der andere auf Linie!"
+  ]
+}

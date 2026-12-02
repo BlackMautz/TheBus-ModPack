@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/ipc/
+**/Schichtbons/
+**/settings.json
+*.log
+*.dmp
+*.pdb
+*.rar
+*.zip

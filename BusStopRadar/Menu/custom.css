@@ -1,0 +1,22 @@
+/* ==========================================================================
+   BusStopRadar - Eigene OBS Custom CSS
+   Hier kannst du Farben, Schriftarten, Hintergruende & Groessen frei anpassen.
+   Nach dem Speichern in OBS bei der Browser-Quelle auf
+   "Cache der aktuellen Seite aktualisieren" klicken!
+   ========================================================================== */
+
+/* Beispiel: Eigene Farben setzen (einfach /* und * / entfernen zum Aktivieren)
+
+:root {
+  --accent: #e11d48;
+  --accent-text: #ffffff;
+  --ok: #34d399;
+  --early: #fbbf24;
+  --late: #f87171;
+}
+
+.card {
+  border-radius: 14px;
+}
+
+*/

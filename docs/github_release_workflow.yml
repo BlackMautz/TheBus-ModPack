@@ -1,0 +1,55 @@
+name: Build & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build BusStopRadar.exe
+        run: dotnet publish BusStopRadar/src/BusStopRadarApp/BusStopRadarApp.csproj -c Release -o dist/TheBus/Binaries/Win64/ue4ss/Mods/BusStopRadar/Menu
+
+      - name: Build TheBusTwitch.exe
+        run: dotnet publish TheBusTwitch/src/TheBusTwitchApp/TheBusTwitchApp.csproj -c Release -o dist/TheBus/Binaries/Win64/ue4ss/Mods/TheBusTwitch/Menu
+
+      - name: Assemble Mod Files
+        shell: pwsh
+        run: |
+          $radarDst = "dist/TheBus/Binaries/Win64/ue4ss/Mods/BusStopRadar"
+          $twitchDst = "dist/TheBus/Binaries/Win64/ue4ss/Mods/TheBusTwitch"
+
+          Copy-Item BusStopRadar/enabled.txt, BusStopRadar/README.html, BusStopRadar/Start_BusStop_Radar.bat, BusStopRadar/Freigabe_DualPC_Firewall.bat $radarDst -Force
+          New-Item -ItemType Directory -Path "$radarDst/Scripts","$radarDst/Menu/logos","$radarDst/Menu/sounds" -Force | Out-Null
+          Copy-Item BusStopRadar/Scripts/main.lua "$radarDst/Scripts" -Force
+          Copy-Item BusStopRadar/Menu/overlay.html, BusStopRadar/Menu/custom.css, BusStopRadar/Menu/sprueche.json "$radarDst/Menu" -Force
+          Copy-Item BusStopRadar/Menu/logos/* "$radarDst/Menu/logos" -Force
+          Copy-Item BusStopRadar/Menu/sounds/* "$radarDst/Menu/sounds" -Force
+
+          Copy-Item TheBusTwitch/enabled.txt, TheBusTwitch/config.json, TheBusTwitch/Start_Twitch_Mod.bat $twitchDst -Force
+          New-Item -ItemType Directory -Path "$twitchDst/Scripts" -Force | Out-Null
+          Copy-Item TheBusTwitch/Scripts/main.lua "$twitchDst/Scripts" -Force
+
+          Get-ChildItem dist -Filter "*.pdb" -Recurse | Remove-Item -Force
+          Compress-Archive -Path dist/TheBus -DestinationPath "TheBus_Mods_Update.zip" -Force
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: TheBus_Mods_Update.zip
+          generate_release_notes: true

@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BusStopRadar – Handbuch &amp; Anleitung für The Bus</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg2: #111827;
+      --card: rgba(17, 24, 39, 0.88);
+      --card-border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #e11d48;
+      --accent-soft: rgba(225, 29, 72, 0.16);
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --info: #38bdf8;
+      --purple: #c084fc;
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(900px 500px at 15% -10%, var(--accent-soft), transparent 60%),
+        radial-gradient(700px 450px at 90% 10%, rgba(56, 189, 248, 0.12), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* Sticky Top Nav */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(14px);
+      background: rgba(11, 17, 32, 0.82);
+      border-bottom: 1px solid var(--card-border);
+    }
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 12px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      font-size: 16px;
+    }
+    .brand-badge {
+      background: var(--accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 7px;
+      box-shadow: 0 0 18px var(--accent-soft);
+    }
+    .nav-links {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 8px;
+      transition: 0.18s;
+    }
+    .nav-links a:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    /* Main Container */
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 38px 22px 80px;
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(145deg, rgba(17, 24, 39, 0.95), rgba(15, 23, 42, 0.8));
+      border: 1px solid var(--card-border);
+      border-radius: 22px;
+      padding: 36px 34px;
+      position: relative;
+      overflow: hidden;
+      margin-bottom: 34px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .hero::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, var(--accent), var(--info), var(--ok));
+    }
+    .hero-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--info);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 16px;
+    }
+    .hero h1 {
+      font-size: clamp(28px, 4vw, 42px);
+      line-height: 1.15;
+      font-weight: 850;
+      margin-bottom: 14px;
+    }
+    .hero h1 span { color: var(--accent); }
+    .hero p {
+      color: var(--muted);
+      font-size: 16px;
+      max-width: 760px;
+      margin-bottom: 22px;
+    }
+
+    /* Theme Switcher in Hero */
+    .theme-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .theme-label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin-right: 4px;
+    }
+    .theme-btn {
+      border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: 0.16s;
+    }
+    .theme-btn:hover, .theme-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      transform: translateY(-1px);
+    }
+    .dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* Section Headers */
+    section { margin-top: 42px; }
+    .sec-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .sec-icon {
+      width: 38px; height: 38px;
+      border-radius: 11px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: grid;
+      place-items: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .sec-head h2 {
+      font-size: 23px;
+      font-weight: 800;
+      letter-spacing: -0.2px;
+    }
+    .sec-sub {
+      color: var(--muted);
+      font-size: 14px;
+      margin-top: -12px;
+      margin-bottom: 18px;
+      margin-left: 50px;
+    }
+
+    /* Cards & Grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 16px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .card:hover {
+      border-color: rgba(148, 163, 184, 0.32);
+    }
+    .card h3 {
+      font-size: 16px;
+      font-weight: 750;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card p, .card li {
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .card ul, .card ol {
+      padding-left: 18px;
+      margin-top: 6px;
+    }
+    .card li { margin-bottom: 5px; }
+    .card strong { color: var(--text); }
+
+    /* Live Badge Showcase */
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 7px;
+      letter-spacing: 0.3px;
+    }
+    .pill-stop { background: #dc2626; color: #fff; box-shadow: 0 0 14px rgba(220,38,38,0.45); }
+    .pill-kasse { background: #d97706; color: #fff; }
+    .pill-pause { background: rgba(192,132,252,0.18); color: #e9d5ff; border: 1px solid rgba(192,132,252,0.45); }
+    .pill-in { background: rgba(34,197,94,0.16); color: #4ade80; border: 1px solid rgba(34,197,94,0.35); }
+    .pill-out { background: rgba(248,113,113,0.16); color: #fca5a5; border: 1px solid rgba(248,113,113,0.35); }
+    .pill-tix { background: rgba(251,191,36,0.16); color: #fde047; border: 1px solid rgba(251,191,36,0.35); }
+    .pill-ok { background: rgba(34,197,94,0.15); color: #4ade80; }
+    .pill-late { background: rgba(239,68,68,0.18); color: #f87171; }
+
+    /* Code & Copy Box */
+    .codebox {
+      background: #070b14;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 13px;
+      color: #7dd3fc;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 10px 0;
+      overflow-x: auto;
+    }
+    .copy-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: 0.15s;
+    }
+    .copy-btn:hover { background: var(--accent); border-color: var(--accent); }
+    code {
+      font-family: Consolas, "Cascadia Code", monospace;
+      background: rgba(148, 163, 184, 0.14);
+      color: #e2e8f0;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 12.5px;
+    }
+
+    /* Tabs for Single-PC / Dual-PC */
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      padding: 9px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+      transition: 0.16s;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Table */
+    .tbl-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius);
+      background: var(--card);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    th, td {
+      text-align: left;
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+    }
+    th {
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--text);
+      font-weight: 750;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+    td { color: var(--muted); }
+    tr:last-child td { border-bottom: none; }
+
+    /* Callout */
+    .callout {
+      border-left: 4px solid var(--info);
+      background: rgba(56, 189, 248, 0.08);
+      border-radius: 0 12px 12px 0;
+      padding: 14px 18px;
+      margin-top: 14px;
+      font-size: 13.5px;
+      color: #cbd5e1;
+    }
+    .callout.warn {
+      border-left-color: var(--warn);
+      background: rgba(245, 158, 11, 0.09);
+    }
+
+    /* Mock Receipt Preview */
+    .bon-mock {
+      background: #f8fafc;
+      color: #111827;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      border-radius: 10px;
+      padding: 18px 16px;
+      max-width: 310px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+      border-top: 5px dashed #cbd5e1;
+      border-bottom: 5px dashed #cbd5e1;
+    }
+    .bon-mock h4 {
+      text-align: center;
+      font-size: 13px;
+      letter-spacing: 1px;
+      margin-bottom: 4px;
+    }
+    .bon-mock .sep {
+      border-top: 1px dashed #64748b;
+      margin: 8px 0;
+    }
+    .bon-mock .row {
+      display: flex;
+      justify-content: space-between;
+      margin: 2px 0;
+    }
+    .bon-mock .quote {
+      text-align: center;
+      font-style: italic;
+      margin-top: 8px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    /* Footer */
+    footer {
+      margin-top: 60px;
+      padding-top: 22px;
+      border-top: 1px solid var(--card-border);
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+
+<nav class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-badge">THE BUS</span>
+      <span>BusStopRadar</span>
+    </div>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#install">Installation</a>
+      <a href="#obs">OBS &amp; Dual-PC</a>
+      <a href="#bon">Schichtbon</a>
+      <a href="#settings">Einstellungen</a>
+      <a href="#files">Dateien</a>
+      <a href="#faq">FAQ</a>
+    </div>
+  </div>
+</nav>
+
+<main class="wrap">
+
+  <!-- HERO -->
+  <header class="hero">
+    <div class="hero-tag">🚌 UE4SS-Mod + Desktop-App + OBS Browser-Overlay</div>
+    <h1><span>BusStopRadar</span> – Live-Fahrtverlauf &amp; Schichtbon</h1>
+    <p>
+      Dein kompletter Echtzeit-Fahrtverlauf für <strong>The Bus</strong>: Alle Haltestellen deiner Tour,
+      Pünktlichkeit, automatische Pausen-Erkennung, Live-Fahrgastzahlen, Haltewunsch (STOP), Kassen-Warteschlange
+      und ein animierter <strong>ATRON-Schichtbon</strong> mit Thermodrucker-Sound &amp; automatischem PNG-Export –
+      1:1 synchronisiert zwischen Desktop-Fenster und <strong>OBS Studio</strong> (Single-PC &amp; Dual-PC).
+    </p>
+    <div class="theme-bar">
+      <span class="theme-label">Farb-Vorschau:</span>
+      <button class="theme-btn active" onclick="setAccent('#e11d48', this)"><span class="dot" style="background:#e11d48"></span>BSAG / Standard</button>
+      <button class="theme-btn" onclick="setAccent('#f0d722', this)"><span class="dot" style="background:#f0d722"></span>BVG Berlin</button>
+      <button class="theme-btn" onclick="setAccent('#0078c8', this)"><span class="dot" style="background:#0078c8"></span>HVV / MVG</button>
+      <button class="theme-btn" onclick="setAccent('#10b981', this)"><span class="dot" style="background:#10b981"></span>westVerkehr</button>
+      <button class="theme-btn" onclick="setAccent('#0ea5e9', this)"><span class="dot" style="background:#0ea5e9"></span>Cyan</button>
+    </div>
+  </header>
+
+  <!-- 1. FEATURES -->
+  <section id="features">
+    <div class="sec-head">
+      <div class="sec-icon">✨</div>
+      <h2>Alle Features im Detail</h2>
+    </div>
+    <p class="sec-sub">Alles wird live aus dem Spiel ausgelesen – inklusive Mod-Maps und Hin-/Rückfahrten.</p>
+
+    <div class="grid-3">
+      <div class="card">
+        <h3>🗺️ Kompletter Tour-Fahrtverlauf</h3>
+        <p>Liest <strong>alle Haltestellen deiner gesamten Tour</strong> direkt aus der Bus-Logik aus – nicht nur die nächsten 3–4 Halte.</p>
+        <ul>
+          <li>Zeigt Liniennummer, <strong>Start → Ziel</strong> (mit automatischem Lauftext) und dein aktuelles Busmodell.</li>
+          <li>Erkennt automatisch <strong>Map / Stadt</strong> – funktioniert auch bei Mod-Städten (z. B. Wegberg, Bremen usw.).</li>
+          <li>Automatischer <strong>Auto-Scroll</strong> zur aktuellen Haltestelle – 1:1 synchronisiert mit OBS.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>⏱️ Pünktlichkeit &amp; Pausen</h3>
+        <p>Verfolgt deine exakte Fahrplanabweichung an jeder einzelnen Haltestelle und merkt sich den Verlauf der gesamten Fahrt.</p>
+        <ul>
+          <li><strong>Verfrühung / Verspätung</strong> wird direkt am jeweiligen Halt gespeichert, sobald du ihn erreichst.</li>
+          <li>Erkennt automatisch <strong>Wende- und Fahrplanpausen</strong> zwischen Ankunft und Abfahrt.</li>
+          <li>Nach Tourende wechselt die Anzeige sauber auf <strong>„Keine aktive Tour“</strong>.</li>
+        </ul>
+        <div class="badge-row">
+          <span class="pill pill-ok">+0:12</span>
+          <span class="pill pill-late">-1:45</span>
+          <span class="pill pill-pause">☕ Pause 4m</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>👥 Fahrgäste, STOP &amp; Kasse</h3>
+        <p>Live-Übersicht über alles, was an den Haltestellen und in deinem Bus passiert:</p>
+        <ul>
+          <li><strong>Einsteiger</strong> pro Haltestelle, <strong>Aussteiger</strong> pro Zielhalt und <strong>Ticketkäufe</strong>.</li>
+          <li>Live-Zähler unten: <strong>Im Bus</strong>, <strong>Eingestiegen</strong>, <strong>Ausgestiegen</strong> &amp; <strong>Tickets</strong>.</li>
+          <li>Sofortige <strong>STOP</strong>- und <strong>KASSE</strong>-Warnbadges im Header.</li>
+        </ul>
+        <div class="badge-row">
+          <span class="pill pill-stop">STOP</span>
+          <span class="pill pill-kasse">KASSE: 2</span>
+          <span class="pill pill-in">+4</span>
+          <span class="pill pill-out">↓2</span>
+          <span class="pill pill-tix">🎫1</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. INSTALLATION -->
+  <section id="install">
+    <div class="sec-head">
+      <div class="sec-icon">📦</div>
+      <h2>Installation &amp; Start</h2>
+    </div>
+    <p class="sec-sub">In unter 2 Minuten einsatzbereit – 100 % portabel ohne feste Pfade.</p>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>1️⃣ Mod in UE4SS installieren</h3>
+        <ol>
+          <li>Stelle sicher, dass <strong>UE4SS</strong> in deinem <em>The Bus</em>-Ordner installiert ist.</li>
+          <li>Kopiere den kompletten Ordner <code>BusStopRadar</code> in:</li>
+        </ol>
+        <div class="codebox">
+          <span>TheBus\Binaries\Win64\ue4ss\Mods\BusStopRadar\</span>
+          <button class="copy-btn" onclick="copyText('TheBus\\Binaries\\Win64\\ue4ss\\Mods\\BusStopRadar\\', this)">Kopieren</button>
+        </div>
+        <ol start="3">
+          <li>Prüfe, dass die Datei <code>enabled.txt</code> im Ordner <code>BusStopRadar</code> liegt (oder <code>BusStopRadar : 1</code> in <code>Mods\mods.txt</code> steht).</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <h3>2️⃣ Spiel starten (vollautomatisch!)</h3>
+        <ol>
+          <li>Starte einfach <strong>The Bus</strong> – die Mod startet das Fahrtverlauf-Fenster und den OBS-Webserver (Port <strong>38450</strong>) <strong>komplett automatisch</strong> im Hintergrund!</li>
+          <li>Sobald du eine Tour übernimmst, erscheinen sofort alle Haltestellen live im Fenster und in OBS.</li>
+          <li>Wenn du das Fenster zwischendurch manuell geschlossen hast oder außerhalb des Spiels (z. B. zum Einrichten in OBS) öffnen möchtest, kannst du es jederzeit per <code>Start_BusStop_Radar.bat</code> nachstarten.</li>
+        </ol>
+        <div class="callout">
+          <strong>Kein Extra-Start nötig:</strong> Einfach <em>The Bus</em> starten – alles Weitere passiert von allein.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. OBS & DUAL-PC -->
+  <section id="obs">
+    <div class="sec-head">
+      <div class="sec-icon">🎥</div>
+      <h2>OBS Studio – Single-PC &amp; Dual-PC Setup</h2>
+    </div>
+    <p class="sec-sub">Wähle dein Streaming-Setup für die passende Schritt-für-Schritt-Anleitung:</p>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="openTab('singlepc', this)">🖥️ Single-PC (1 PC)</button>
+      <button class="tab-btn" onclick="openTab('dualpc', this)">🖥️+🖥️ Dual-PC (Gaming-PC + Streaming-PC)</button>
+    </div>
+
+    <div id="singlepc" class="tab-pane active">
+      <div class="card">
+        <h3>OBS auf demselben PC wie The Bus</h3>
+        <ol>
+          <li>In OBS Studio unter <strong>Quellen</strong> auf <strong>+ → Browser</strong> klicken.</li>
+          <li>Folgende URL eintragen (Tipp: <strong>Rechtsklick</strong> auf die URL unten im Fahrtverlauf kopiert sie direkt):</li>
+        </ol>
+        <div class="codebox">
+          <span>http://localhost:38450/</span>
+          <button class="copy-btn" onclick="copyText('http://localhost:38450/', this)">Kopieren</button>
+        </div>
+        <ol start="3">
+          <li>Empfohlene Größe in OBS: <strong>Breite: 430</strong>, <strong>Höhe: 760</strong> (CSS-Feld leer lassen).</li>
+          <li>Fertig! Alle Farb-, Logo-, Deckkraft- und Anzeige-Änderungen aus dem <code>⚙</code>-Menü werden sofort live in OBS übernommen.</li>
+        </ol>
+        <div class="callout">
+          <strong>Kein Sound-Echo:</strong> Im Single-PC-Modus spielt die Desktop-App den Druckersound ab, während das OBS-Overlay stumm bleibt – so hörst du ihn genau einmal im Spiel &amp; Stream.
+        </div>
+      </div>
+    </div>
+
+    <div id="dualpc" class="tab-pane">
+      <div class="card">
+        <h3>OBS auf einem separaten Streaming-PC (im selben Heimnetzwerk)</h3>
+        <ol>
+          <li><strong>Einmalige Firewall-Freigabe auf dem Gaming-PC:</strong>
+            <ul>
+              <li>Entweder im Fahrtverlauf auf <strong><code>⚙</code> → <code>Dual-PC Firewall</code></strong> klicken und die Windows-Admin-Abfrage mit „Ja“ bestätigen,</li>
+              <li>oder einmal <code>Freigabe_DualPC_Firewall.bat</code> doppelklicken.</li>
+              <li><em>(Gibt Port 38450 ausschließlich im privaten Heimnetzwerk frei.)</em></li>
+            </ul>
+          </li>
+          <li>Unten im Fahrtverlauf steht automatisch deine persönliche Gaming-PC-Adresse, z. B. <code>http://192.168.178.20:38450/</code>. Ein <strong>Linksklick</strong> kopiert sie in die Zwischenablage.</li>
+          <li>Diese URL auf dem <strong>Streaming-PC in OBS</strong> als Browser-Quelle eintragen (Breite <strong>430</strong>, Höhe <strong>760</strong>).</li>
+          <li><strong>Funktioniert auch auf Tablet / Handy:</strong> Einfach dieselbe URL im Browser auf dem Tablet öffnen – perfektes externes Bus-Display!</li>
+        </ol>
+        <div class="callout warn">
+          <strong>Bondrucker-Sound auf dem Streaming-PC:</strong> Wenn dein Gaming-PC-Audio nicht über Capture-Card/Voicemeeter mit rübergeht und der Thermodrucker-Sound direkt in OBS auf dem Streaming-PC abgespielt werden soll, hänge einfach <code>?sound=1</code> an die URL an:
+          <div class="codebox" style="margin-top:8px;">
+            <span>http://&lt;DEINE-GAMING-PC-IP&gt;:38450/?sound=1</span>
+            <button class="copy-btn" onclick="copyText('?sound=1', this)">?sound=1 kopieren</button>
+          </div>
+          Aktiviere dazu in den OBS-Browserquellen-Eigenschaften ggf. <strong>„Audio über OBS steuern“</strong>.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. SCHICHTBON -->
+  <section id="bon">
+    <div class="sec-head">
+      <div class="sec-icon">🧾</div>
+      <h2>Animierter Schichtbon &amp; PNG-Export</h2>
+    </div>
+    <p class="sec-sub">Am Ende jeder Fahrt druckt sich dein persönlicher ATRON-Abschlussbon – in der App und live in OBS.</p>
+
+    <div class="grid-2" style="align-items:start;">
+      <div class="card">
+        <h3>Wie der Schichtbon funktioniert</h3>
+        <ul>
+          <li><strong>Automatischer Druck:</strong> Sobald deine Tour endet oder bei einer <strong>Hin- &amp; Rückfahrt</strong> die nächste Fahrt beginnt, druckt sich automatisch der Bon für die abgeschlossene Fahrt.</li>
+          <li><strong>Manueller Druck / Schließen:</strong> Über den <strong>🧾</strong>-Button oben rechts im Fenster kannst du den Bon jederzeit manuell öffnen oder wieder einklappen.</li>
+          <li><strong>Realistischer Drucker-Sound:</strong> Die 19-Sekunden-Druckanimation läuft exakt synchron zum Thermodrucker-Sound (<code>Menu\sounds\Druckersound.mp3</code>). Lautstärke &amp; Mute sind im <code>⚙</code>-Menü einstellbar.</li>
+          <li><strong>Automatischer PNG-Export:</strong> Jeder gedruckte Bon wird automatisch als gestochen scharfes PNG-Bild im Ordner <code>Menu\Schichtbons\</code> gespeichert (Dateiname: <code>Bon_&lt;Stadt&gt;_YYYY-MM-DD_HH-mm-ss.png</code>) – ideal für Discord oder Community-Posts!</li>
+          <li><strong>32 lustige Bewertungssprüche:</strong> Je nach Pünktlichkeit (Top, Solide, Zu früh, Sehr spät, Abenteuerlich) wird ein zufälliger Spruch aus <code>Menu\sprueche.json</code> gewählt – du kannst dort jederzeit eigene Sprüche ergänzen.</li>
+        </ul>
+      </div>
+
+      <div style="display:flex; justify-content:center;">
+        <div class="bon-mock">
+          <h4>*** SCHICHTBON ***</h4>
+          <div style="text-align:center; font-size:11px; color:#475569;">THE BUS &nbsp;|&nbsp; 18:42:10</div>
+          <div class="sep"></div>
+          <div class="row"><span>MAP / STADT</span><strong>Wegberg</strong></div>
+          <div class="row"><span>LINIE</span><strong>015</strong></div>
+          <div class="row"><span>ZIEL</span><strong>Hauptbahnhof</strong></div>
+          <div class="row"><span>BUS</span><strong>eCitaro G</strong></div>
+          <div class="sep"></div>
+          <div class="row"><span>HALTE ANGEFAHREN</span><strong>14</strong></div>
+          <div class="row"><span>EINGESTIEGEN</span><strong>31</strong></div>
+          <div class="row"><span>AUSGESTIEGEN</span><strong>31</strong></div>
+          <div class="row"><span>MAX. IM BUS</span><strong>16</strong></div>
+          <div class="row"><span>TICKETS VERKAUFT</span><strong>6</strong></div>
+          <div class="sep"></div>
+          <div class="row"><span>PÜNKTLICHKEIT</span><strong>93%</strong></div>
+          <div class="row"><span>MAX. ZU FRÜH</span><strong>+0:24</strong></div>
+          <div class="row"><span>MAX. ZU SPÄT</span><strong>-1:08</strong></div>
+          <div class="sep"></div>
+          <div class="quote">„Fahrplan wie ein Schweizer Uhrwerk!“</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. SETTINGS -->
+  <section id="settings">
+    <div class="sec-head">
+      <div class="sec-icon">⚙️</div>
+      <h2>Das Einstellungsmenü (⚙)</h2>
+    </div>
+    <p class="sec-sub">Alle Einstellungen werden automatisch in <code>Menu\settings.json</code> gespeichert und live nach OBS übertragen.</p>
+
+    <div class="grid-3">
+      <div class="card">
+        <h3>🪟 Fenster &amp; Overlay</h3>
+        <ul>
+          <li><strong>Immer im Vordergrund:</strong> Hält das Fenster über dem Spiel (im randlosen Fenstermodus).</li>
+          <li><strong>Overlay-Modus:</strong> Blendet Rahmen &amp; Titelleiste aus – Fenster lässt sich am oberen Balken frei verschieben.</li>
+          <li><strong>Fenster-Deckkraft &amp; OBS-Deckkraft:</strong> Unabhängig per Regler einstellbar.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>🎨 Presets, Farben &amp; Logos</h3>
+        <ul>
+          <li><strong>8 offizielle Stadt-Presets:</strong> BVG Berlin, BSAG Bremen, HVV Hamburg, KVB Köln, MVG München, Rheinbahn Düsseldorf, VBB, westVerkehr Heinsberg – jeweils mit offizieller CI-Farbe &amp; SVG-Logo.</li>
+          <li><strong>Eigene Farbe &amp; eigenes Logo:</strong> Beliebige Akzentfarbe per Farbwähler und eigenes Logo (SVG/PNG/JPG/WEBP) hochladen oder zurücksetzen.</li>
+          <li><strong>custom.css:</strong> Direkt per Button im Editor öffnen für komplettes Custom-Styling im OBS-Overlay.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>🔊 Sound, Anzeigen &amp; Tools</h3>
+        <ul>
+          <li><strong>Bon-Sound &amp; Lautstärke:</strong> Thermodrucker-Sound stummschalten oder fein regeln.</li>
+          <li><strong>Haltestellen-Anzeigen (Fenster &amp; OBS):</strong> Einzeln an-/ausschaltbar für <strong>Einsteiger (+X)</strong>, <strong>Aussteiger (-X)</strong> und <strong>Tickets / Kasse</strong>.</li>
+          <li><strong>Schnellbuttons:</strong> <code>Schichtbons-Ordner öffnen</code> &amp; <code>Dual-PC Firewall</code> direkt mit einem Klick.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. FILES -->
+  <section id="files">
+    <div class="sec-head">
+      <div class="sec-icon">📁</div>
+      <h2>Dateien &amp; Ordnerstruktur</h2>
+    </div>
+    <p class="sec-sub">Übersicht aller Dateien im <code>BusStopRadar</code>-Ordner – alles leicht anpassbar.</p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Datei / Ordner</th>
+            <th>Beschreibung</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>Start_BusStop_Radar.bat</code></td>
+            <td>Optionaler manueller Starter (falls du das Fenster mal geschlossen hast oder vor dem Spiel für OBS öffnen willst – sonst startet alles automatisch mit <em>The Bus</em>).</td>
+          </tr>
+          <tr>
+            <td><code>Freigabe_DualPC_Firewall.bat</code></td>
+            <td>Einmalige 1-Klick-Firewall-Freigabe für Dual-PC-Setups (TCP Port 38450, nur privates Netz).</td>
+          </tr>
+          <tr>
+            <td><code>Scripts\main.lua</code></td>
+            <td>UE4SS-Mod-Skript – liest live Tour, Haltestellen, Map, Bus, Fahrgäste, STOP &amp; Kasse aus <em>The Bus</em>.</td>
+          </tr>
+          <tr>
+            <td><code>Menu\BusStopForm.ps1</code></td>
+            <td>Desktop-App, Einstellungen, PNG-Bon-Generator, Sound-Player &amp; integrierter HTTP-Server.</td>
+          </tr>
+          <tr>
+            <td><code>Menu\overlay.html</code></td>
+            <td>Das 1:1 synchronisierte OBS-Browser-Overlay inkl. animiertem Schichtbon.</td>
+          </tr>
+          <tr>
+            <td><code>Menu\settings.json</code></td>
+            <td>Deine gespeicherten Einstellungen aus dem <code>⚙</code>-Menü.</td>
+          </tr>
+          <tr>
+            <td><code>Menu\custom.css</code></td>
+            <td>Eigenes CSS zum freien Umgestalten des OBS-Overlays (z. B. Schriftart, Größe, Schatten).</td>
+          </tr>
+          <tr>
+            <td><code>Menu\logos\</code></td>
+            <td>Enthaltene SVG-Logos der Verkehrsbetriebe + dein hochgeladenes eigenes Logo.</td>
+          </tr>
+          <tr>
+            <td><code>Menu\sounds\Druckersound.mp3</code></td>
+            <td>Thermodrucker-Sound – kann durch jede eigene MP3-Datei mit demselben Namen ersetzt werden.</td>
+          </tr>
+          <tr>
+            <td><code>Menu\sprueche.json</code></td>
+            <td>32 zufällige Bewertungssprüche in 6 Kategorien – frei editier- und erweiterbar.</td>
+          </tr>
+          <tr>
+            <td><code>Menu\Schichtbons\</code></td>
+            <td>Alle automatisch exportierten PNG-Bilder deiner abgeschlossenen Schichtbons.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 7. FAQ / TROUBLESHOOTING -->
+  <section id="faq">
+    <div class="sec-head">
+      <div class="sec-icon">🛠️</div>
+      <h2>Hilfe &amp; häufige Fragen</h2>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>❓ Im Overlay steht „Standby“ oder „Keine aktive Tour“</h3>
+        <p>Das ist normal, solange du im Hauptmenü bist oder noch keine Linie/Tour im Spiel übernommen hast. Sobald deine Fahrt im Bus aktiv ist, erscheinen alle Haltestellen automatisch innerhalb einer Sekunde.</p>
+      </div>
+
+      <div class="card">
+        <h3>❓ Streaming-PC erreicht das Overlay nicht</h3>
+        <p>Prüfe zwei Dinge: <strong>1)</strong> Beide PCs müssen im selben Netzwerk/WLAN (Profil „Privat“) sein. <strong>2)</strong> Auf dem Gaming-PC einmal <strong><code>⚙</code> → <code>Dual-PC Firewall</code></strong> anklicken und bestätigen.</p>
+      </div>
+
+      <div class="card">
+        <h3>❓ Wie ändere ich den Druckersound oder die Sprüche?</h3>
+        <p>Ersetze einfach <code>Menu\sounds\Druckersound.mp3</code> durch deine Wunsch-MP3 oder öffne <code>Menu\sprueche.json</code> im Editor und füge eigene Sprüche hinzu.</p>
+      </div>
+
+      <div class="card">
+        <h3>❓ Kann ich die Mod an Freunde weitergeben?</h3>
+        <p><strong>Ja!</strong> Die Mod ist komplett portabel – keine festen Pfade und keine feste IP. Jeder Nutzer bekommt automatisch seine eigene Netzwerk-URL angezeigt und kann seine eigene Firewall per Klick freigeben.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    BusStopRadar für <strong>The Bus</strong> &nbsp;•&nbsp; Live-Fahrtverlauf, Schichtbon &amp; OBS-Overlay (Single-PC &amp; Dual-PC)
+  </footer>
+
+</main>
+
+<script>
+  function setAccent(hex, btn) {
+    document.documentElement.style.setProperty('--accent', hex);
+    const r = parseInt(hex.slice(1,3), 16);
+    const g = parseInt(hex.slice(3,5), 16);
+    const b = parseInt(hex.slice(5,7), 16);
+    document.documentElement.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, 0.18)`);
+    document.querySelectorAll('.theme-btn').forEach(el => el.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+  }
+
+  function openTab(id, btn) {
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    if (btn) btn.classList.add('active');
+  }
+
+  function copyText(txt, btn) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => {
+        const old = btn.textContent;
+        btn.textContent = 'Kopiert ✓';
+        setTimeout(() => btn.textContent = old, 1400);
+      });
+    }
+  }
+</script>
+</body>
+</html>
