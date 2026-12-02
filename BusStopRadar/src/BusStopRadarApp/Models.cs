@@ -19,6 +19,7 @@ public class AppSettings
     [JsonPropertyName("showBoarding")] public bool ShowBoarding { get; set; } = true;
     [JsonPropertyName("showAlighting")] public bool ShowAlighting { get; set; } = true;
     [JsonPropertyName("showTickets")] public bool ShowTickets { get; set; } = true;
+    [JsonPropertyName("language")] public string Language { get; set; } = "auto";
 }
 
 public class ThemePreset
@@ -93,6 +94,7 @@ public class StopHistoryEntry
 public class ObsPayload
 {
     [JsonPropertyName("inWorld")] public bool InWorld { get; set; }
+    [JsonPropertyName("lang")] public string Lang { get; set; } = "de";
     [JsonPropertyName("clock")] public string Clock { get; set; } = "Standby";
     [JsonPropertyName("busInfo")] public string BusInfo { get; set; } = "Warte auf Tour...";
     [JsonPropertyName("busModel")] public string BusModel { get; set; } = "";

@@ -705,29 +705,29 @@
     <div class="footer">
       <div class="footer-grid">
         <div class="stat-box">
-          <span class="stat-lbl">Angefahren</span>
+          <span class="stat-lbl" id="lblStops">Angefahren</span>
           <span class="stat-val" id="statStops">0 Halte</span>
         </div>
         <div class="stat-box">
-          <span class="stat-lbl">Aktuell</span>
+          <span class="stat-lbl" id="lblCurrent">Aktuell</span>
           <span class="stat-val ok" id="statCurrent">+0:00</span>
         </div>
       </div>
       <div class="footer-pax">
         <div class="stat-box">
-          <span class="stat-lbl">Im Bus</span>
+          <span class="stat-lbl" id="lblOnboard">Im Bus</span>
           <span class="stat-val" id="statOnboard">0</span>
         </div>
         <div class="stat-box">
-          <span class="stat-lbl">Eingest.</span>
+          <span class="stat-lbl" id="lblBoarded">Eingest.</span>
           <span class="stat-val ok" id="statBoarded">0</span>
         </div>
         <div class="stat-box">
-          <span class="stat-lbl">Ausgest.</span>
+          <span class="stat-lbl" id="lblAlighted">Ausgest.</span>
           <span class="stat-val" id="statAlighted">0</span>
         </div>
         <div class="stat-box">
-          <span class="stat-lbl">Tickets</span>
+          <span class="stat-lbl" id="lblTickets">Tickets</span>
           <span class="stat-val" id="statTickets">0</span>
         </div>
       </div>
@@ -873,12 +873,30 @@
       return { model, line, dest };
     }
 
+    let lastLang = '';
+    function applyLang(lang) {
+      const en = (lang === 'en');
+      const code = en ? 'en' : 'de';
+      if (code === lastLang) return;
+      lastLang = code;
+      const set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+      set('lblStops',    en ? 'Stops'    : 'Angefahren');
+      set('lblCurrent',  en ? 'Current'  : 'Aktuell');
+      set('lblOnboard',  en ? 'On Bus'   : 'Im Bus');
+      set('lblBoarded',  en ? 'Boarded'  : 'Eingest.');
+      set('lblAlighted', en ? 'Alighted' : 'Ausgest.');
+      set('lblTickets',  'Tickets');
+      const head = document.querySelector('.bon-head');
+      if (head) head.textContent = en ? '*** ATRON SHIFT RECEIPT ***' : '*** ATRON SCHICHTBON ***';
+    }
+
     let lastKey = '';
     async function poll() {
       try {
         const res = await fetch('/api/stops', { cache: 'no-store' });
         if (!res.ok) return;
         const d = await res.json();
+        applyLang(d.lang);
 
         document.getElementById('clock').textContent = d.inWorld ? (d.clock || '--:--:--') : 'Standby';
 

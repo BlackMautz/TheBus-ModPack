@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -76,11 +77,24 @@ public class MainForm : Form
     private DoubleBufferedPanel _pnlList;
     private Label _lblTitle, _lblClock, _lblLineBadge, _lblBusInfo, _lblBusModelHdr;
     private Label _lblStopBadge, _lblQueueBadge, _lblSumValues, _lblObsUrl, _lblBonText, _lblUpdate;
-    private Button _btnPrintBon, _btnSettings;
+    private Label _lblColTime, _lblColDev, _lblColStop, _lblColDist;
+    private Label _lblSetHead, _lblVol, _lblWinOp, _lblObsOp, _lblPreset, _lblAnzeige;
+    private Button _btnPrintBon, _btnSettings, _btnLang, _btnCloseSet, _btnColor, _btnUploadLogo, _btnResetLogo, _btnCss, _btnBons;
     private CheckBox _chkTopMost, _chkOverlay, _chkMute, _chkShowBoarding, _chkShowAlighting, _chkShowTickets;
     private TrackBar _trkVol, _trkWinOp, _trkObsOp;
     private ComboBox _cmbPreset;
     private Button _btnDualPcFw;
+
+    private bool _isEn;
+    private string T(string de, string en) => _isEn ? en : de;
+
+    private void ResolveLanguage()
+    {
+        string p = (_cfg.Language ?? "auto").ToLowerInvariant();
+        if (p == "en") _isEn = true;
+        else if (p == "de") _isEn = false;
+        else _isEn = !CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("de", StringComparison.OrdinalIgnoreCase);
+    }
 
     // Row Pool
     private sealed class RowControlSet
@@ -146,6 +160,7 @@ public class MainForm : Form
 
         _presets = BuildPresets();
         LoadSettings();
+        ResolveLanguage();
         DetectLanIp();
 
         _httpServer = new HttpOverlayServer(_menuDir, 38450);
@@ -153,6 +168,7 @@ public class MainForm : Form
 
         InitUI();
         ApplyAllSettings();
+        ApplyLanguage();
 
         _timer.Interval = 250;
         _timer.Tick += (_, _) => OnMainTick();
@@ -232,6 +248,7 @@ public class MainForm : Form
                 _cfg.ShowBoarding = loaded.ShowBoarding;
                 _cfg.ShowAlighting = loaded.ShowAlighting;
                 _cfg.ShowTickets = loaded.ShowTickets;
+                if (!string.IsNullOrWhiteSpace(loaded.Language)) _cfg.Language = loaded.Language;
             }
         }
         catch { }
@@ -275,6 +292,21 @@ public class MainForm : Form
 
     private string GetRandomBonSpruch(string category)
     {
+        if (_isEn)
+        {
+            var enMap = new Dictionary<string, string[]>
+            {
+                ["bereit"]    = new[] { "Ready for the first shift!", "Engine warm, doors ready!" },
+                ["top"]       = new[] { "Swiss watch precision!", "On time like a pro!", "Five-star bus driver!" },
+                ["zu_frueh"]  = new[] { "Speedrunner on the timetable!", "Arrived before the passengers!" },
+                ["sehr_spaet"]= new[] { "Better late than never!", "Traffic was intense today!" },
+                ["solide"]    = new[] { "Solid shift, safe arrival!", "Good ride, happy passengers!" },
+                ["abenteuer"] = new[] { "An unforgettable adventure!", "Wild shift, everyone survived!" }
+            };
+            if (enMap.TryGetValue(category, out var arr) && arr.Length > 0)
+                return arr[Random.Shared.Next(arr.Length)];
+            return "Safe travels!";
+        }
         try
         {
             if (File.Exists(_spruecheFile))
@@ -348,11 +380,33 @@ public class MainForm : Form
             Text = "Standby",
             Font = _fontBold,
             ForeColor = _textColor,
-            Location = new Point(286, 8),
+            Location = new Point(250, 8),
             Size = new Size(68, 18),
             TextAlign = ContentAlignment.MiddleRight
         };
         _pnlHeader.Controls.Add(_lblClock);
+
+        _btnLang = new Button
+        {
+            Text = "DE",
+            Font = _fontSmall,
+            Location = new Point(322, 6),
+            Size = new Size(34, 22),
+            Padding = Padding.Empty,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = _subHeaderBg,
+            ForeColor = _textColor,
+            Cursor = Cursors.Hand
+        };
+        _btnLang.FlatAppearance.BorderColor = _borderLine;
+        _btnLang.Click += (_, _) =>
+        {
+            _cfg.Language = _isEn ? "de" : "en";
+            ResolveLanguage();
+            ApplyLanguage();
+            SaveSettings();
+        };
+        _pnlHeader.Controls.Add(_btnLang);
 
         _btnPrintBon = new Button
         {
@@ -426,10 +480,11 @@ public class MainForm : Form
         // Sub-header columns
         _pnlSub = new Panel { Location = new Point(0, 82), Size = new Size(440, 24), BackColor = _subHeaderBg };
         Controls.Add(_pnlSub);
-        _pnlSub.Controls.Add(new Label { Text = "ZEIT", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(14, 4), Size = new Size(50, 16) });
-        _pnlSub.Controls.Add(new Label { Text = "ABW.", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(66, 4), Size = new Size(44, 16) });
-        _pnlSub.Controls.Add(new Label { Text = "HALTESTELLE", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(116, 4), Size = new Size(190, 16) });
-        _pnlSub.Controls.Add(new Label { Text = "DIST / PAX", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(315, 4), Size = new Size(100, 16), TextAlign = ContentAlignment.MiddleRight });
+        _lblColTime = new Label { Text = "ZEIT", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(14, 4), Size = new Size(50, 16) };
+        _lblColDev = new Label { Text = "ABW.", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(66, 4), Size = new Size(44, 16) };
+        _lblColStop = new Label { Text = "HALTESTELLE", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(116, 4), Size = new Size(190, 16) };
+        _lblColDist = new Label { Text = "DIST / PAX", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(315, 4), Size = new Size(100, 16), TextAlign = ContentAlignment.MiddleRight };
+        _pnlSub.Controls.AddRange(new Control[] { _lblColTime, _lblColDev, _lblColStop, _lblColDist });
 
         // Stop List
         _pnlList = new DoubleBufferedPanel
@@ -570,12 +625,13 @@ public class MainForm : Form
         };
         Controls.Add(_pnlSettings);
 
-        _pnlSettings.Controls.Add(new Label { Text = "EINSTELLUNGEN", Font = _fontBold, ForeColor = _textColor, Location = new Point(16, 12), AutoSize = true });
+        _lblSetHead = new Label { Text = "EINSTELLUNGEN", Font = _fontBold, ForeColor = _textColor, Location = new Point(16, 12), AutoSize = true };
+        _pnlSettings.Controls.Add(_lblSetHead);
 
-        var btnCloseSet = new Button { Text = "Fertig", Font = _fontSmall, Location = new Point(338, 8), Size = new Size(70, 24), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
-        btnCloseSet.FlatAppearance.BorderColor = _borderLine;
-        btnCloseSet.Click += (_, _) => _pnlSettings.Visible = false;
-        _pnlSettings.Controls.Add(btnCloseSet);
+        _btnCloseSet = new Button { Text = "Fertig", Font = _fontSmall, Location = new Point(338, 8), Size = new Size(70, 24), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
+        _btnCloseSet.FlatAppearance.BorderColor = _borderLine;
+        _btnCloseSet.Click += (_, _) => _pnlSettings.Visible = false;
+        _pnlSettings.Controls.Add(_btnCloseSet);
 
         _chkTopMost = new CheckBox { Text = "Immer im Vordergrund", Font = _fontNorm, ForeColor = _textColor, Location = new Point(16, 42), AutoSize = true };
         _chkTopMost.CheckedChanged += (_, _) => { if (!_loadingCfg) { _cfg.TopMost = _chkTopMost.Checked; ApplyAllSettings(); SaveSettings(); } };
@@ -589,22 +645,26 @@ public class MainForm : Form
         _chkMute.CheckedChanged += (_, _) => { if (!_loadingCfg) { _cfg.Muted = _chkMute.Checked; SaveSettings(); } };
         _pnlSettings.Controls.Add(_chkMute);
 
-        _pnlSettings.Controls.Add(new Label { Text = "Lautstärke:", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(16, 102), Size = new Size(140, 18) });
+        _lblVol = new Label { Text = "Lautstärke:", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(16, 102), Size = new Size(140, 18) };
+        _pnlSettings.Controls.Add(_lblVol);
         _trkVol = new TrackBar { AutoSize = false, Minimum = 0, Maximum = 100, TickStyle = TickStyle.None, Location = new Point(164, 98), Size = new Size(244, 24), BackColor = Color.FromArgb(18, 20, 26) };
         _trkVol.Scroll += (_, _) => { if (!_loadingCfg) { _cfg.Volume = _trkVol.Value; SaveSettings(); } };
         _pnlSettings.Controls.Add(_trkVol);
 
-        _pnlSettings.Controls.Add(new Label { Text = "Fenster-Deckkraft:", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(16, 134), Size = new Size(140, 18) });
+        _lblWinOp = new Label { Text = "Fenster-Deckkraft:", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(16, 134), Size = new Size(140, 18) };
+        _pnlSettings.Controls.Add(_lblWinOp);
         _trkWinOp = new TrackBar { AutoSize = false, Minimum = 35, Maximum = 100, TickStyle = TickStyle.None, Location = new Point(164, 130), Size = new Size(244, 24), BackColor = Color.FromArgb(18, 20, 26) };
         _trkWinOp.Scroll += (_, _) => { if (!_loadingCfg) { _cfg.WinOpacity = _trkWinOp.Value; ApplyAllSettings(); SaveSettings(); } };
         _pnlSettings.Controls.Add(_trkWinOp);
 
-        _pnlSettings.Controls.Add(new Label { Text = "OBS-Deckkraft:", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(16, 166), Size = new Size(140, 18) });
+        _lblObsOp = new Label { Text = "OBS-Deckkraft:", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(16, 166), Size = new Size(140, 18) };
+        _pnlSettings.Controls.Add(_lblObsOp);
         _trkObsOp = new TrackBar { AutoSize = false, Minimum = 20, Maximum = 100, TickStyle = TickStyle.None, Location = new Point(164, 162), Size = new Size(244, 24), BackColor = Color.FromArgb(18, 20, 26) };
         _trkObsOp.Scroll += (_, _) => { if (!_loadingCfg) { _cfg.ObsOpacity = _trkObsOp.Value; SaveSettings(); } };
         _pnlSettings.Controls.Add(_trkObsOp);
 
-        _pnlSettings.Controls.Add(new Label { Text = "Verkehrsbetrieb / Design:", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(16, 200), Size = new Size(148, 18) });
+        _lblPreset = new Label { Text = "Verkehrsbetrieb / Design:", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(16, 200), Size = new Size(148, 18) };
+        _pnlSettings.Controls.Add(_lblPreset);
         _cmbPreset = new ComboBox { Location = new Point(170, 196), Size = new Size(156, 24), DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
         foreach (string k in _presets.Keys) _cmbPreset.Items.Add(k);
         _cmbPreset.SelectedIndexChanged += (_, _) =>
@@ -620,9 +680,9 @@ public class MainForm : Form
         };
         _pnlSettings.Controls.Add(_cmbPreset);
 
-        var btnColor = new Button { Text = "Farbe...", Font = _fontSmall, Location = new Point(332, 195), Size = new Size(76, 25), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
-        btnColor.FlatAppearance.BorderColor = _borderLine;
-        btnColor.Click += (_, _) =>
+        _btnColor = new Button { Text = "Farbe...", Font = _fontSmall, Location = new Point(332, 195), Size = new Size(76, 25), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
+        _btnColor.FlatAppearance.BorderColor = _borderLine;
+        _btnColor.Click += (_, _) =>
         {
             using var dlg = new ColorDialog { FullOpen = true };
             try { dlg.Color = ColorTranslator.FromHtml(_cfg.AccentHex); } catch { }
@@ -637,13 +697,13 @@ public class MainForm : Form
                 ApplyAllSettings(); SaveSettings();
             }
         };
-        _pnlSettings.Controls.Add(btnColor);
+        _pnlSettings.Controls.Add(_btnColor);
 
-        var btnUploadLogo = new Button { Text = "Eigenes Logo...", Font = _fontSmall, Location = new Point(16, 234), Size = new Size(130, 26), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
-        btnUploadLogo.FlatAppearance.BorderColor = _borderLine;
-        btnUploadLogo.Click += (_, _) =>
+        _btnUploadLogo = new Button { Text = "Eigenes Logo...", Font = _fontSmall, Location = new Point(16, 234), Size = new Size(130, 26), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
+        _btnUploadLogo.FlatAppearance.BorderColor = _borderLine;
+        _btnUploadLogo.Click += (_, _) =>
         {
-            using var ofd = new OpenFileDialog { Title = "Eigenes Logo wählen", Filter = "Bilder (*.png;*.jpg;*.jpeg;*.svg;*.webp)|*.png;*.jpg;*.jpeg;*.svg;*.webp" };
+            using var ofd = new OpenFileDialog { Title = T("Eigenes Logo wählen", "Select Custom Logo"), Filter = "Images (*.png;*.jpg;*.jpeg;*.svg;*.webp)|*.png;*.jpg;*.jpeg;*.svg;*.webp" };
             if (ofd.ShowDialog(this) == DialogResult.OK)
             {
                 try
@@ -659,21 +719,21 @@ public class MainForm : Form
                 catch { }
             }
         };
-        _pnlSettings.Controls.Add(btnUploadLogo);
+        _pnlSettings.Controls.Add(_btnUploadLogo);
 
-        var btnResetLogo = new Button { Text = "Logo Reset", Font = _fontSmall, Location = new Point(152, 234), Size = new Size(82, 26), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _mutedColor };
-        btnResetLogo.FlatAppearance.BorderColor = _borderLine;
-        btnResetLogo.Click += (_, _) => { _cfg.CustomLogo = ""; SaveSettings(); };
-        _pnlSettings.Controls.Add(btnResetLogo);
+        _btnResetLogo = new Button { Text = "Logo Reset", Font = _fontSmall, Location = new Point(152, 234), Size = new Size(82, 26), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _mutedColor };
+        _btnResetLogo.FlatAppearance.BorderColor = _borderLine;
+        _btnResetLogo.Click += (_, _) => { _cfg.CustomLogo = ""; SaveSettings(); };
+        _pnlSettings.Controls.Add(_btnResetLogo);
 
-        var btnCss = new Button { Text = "custom.css öffnen", Font = _fontSmall, Location = new Point(240, 234), Size = new Size(168, 26), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
-        btnCss.FlatAppearance.BorderColor = _borderLine;
-        btnCss.Click += (_, _) => { try { Process.Start("notepad.exe", $"\"{_customCssFile}\""); } catch { } };
-        _pnlSettings.Controls.Add(btnCss);
+        _btnCss = new Button { Text = "custom.css öffnen", Font = _fontSmall, Location = new Point(240, 234), Size = new Size(168, 26), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
+        _btnCss.FlatAppearance.BorderColor = _borderLine;
+        _btnCss.Click += (_, _) => { try { Process.Start("notepad.exe", $"\"{_customCssFile}\""); } catch { } };
+        _pnlSettings.Controls.Add(_btnCss);
 
-        var btnBons = new Button { Text = "Schichtbons-Ordner öffnen", Font = _fontSmall, Location = new Point(16, 268), Size = new Size(218, 26), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
-        btnBons.FlatAppearance.BorderColor = _borderLine;
-        btnBons.Click += (_, _) =>
+        _btnBons = new Button { Text = "Schichtbons-Ordner öffnen", Font = _fontSmall, Location = new Point(16, 268), Size = new Size(218, 26), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
+        _btnBons.FlatAppearance.BorderColor = _borderLine;
+        _btnBons.Click += (_, _) =>
         {
             try
             {
@@ -683,7 +743,7 @@ public class MainForm : Form
             }
             catch { }
         };
-        _pnlSettings.Controls.Add(btnBons);
+        _pnlSettings.Controls.Add(_btnBons);
 
         _btnDualPcFw = new Button { Text = "Dual-PC Firewall", Font = _fontSmall, Location = new Point(240, 268), Size = new Size(168, 26), FlatStyle = FlatStyle.Flat, BackColor = _headerBg, ForeColor = _textColor };
         _btnDualPcFw.FlatAppearance.BorderColor = _borderLine;
@@ -693,13 +753,14 @@ public class MainForm : Form
             {
                 string cmd = "if (-not (Get-NetFirewallRule -DisplayName 'TheBus BusStopRadar (Dual-PC 38450)' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName 'TheBus BusStopRadar (Dual-PC 38450)' -Direction Inbound -Protocol TCP -LocalPort 38450 -Action Allow -Profile Private,Domain | Out-Null }";
                 Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -Command \"{cmd}\"") { Verb = "runas", UseShellExecute = true })?.WaitForExit();
-                _btnDualPcFw.Text = "Firewall aktiv ✓";
+                _btnDualPcFw.Text = T("Firewall aktiv ✓", "Firewall active ✓");
             }
             catch { }
         };
         _pnlSettings.Controls.Add(_btnDualPcFw);
 
-        _pnlSettings.Controls.Add(new Label { Text = "Haltestellen-Anzeigen (Fenster && OBS):", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(16, 304), Size = new Size(380, 18) });
+        _lblAnzeige = new Label { Text = "Haltestellen-Anzeigen (Fenster && OBS):", Font = _fontSmall, ForeColor = _mutedColor, Location = new Point(16, 304), Size = new Size(380, 18) };
+        _pnlSettings.Controls.Add(_lblAnzeige);
 
         _chkShowBoarding = new CheckBox { Text = "Einsteiger (+X)", Font = _fontSmall, ForeColor = _textColor, Location = new Point(16, 326), AutoSize = true };
         _chkShowBoarding.CheckedChanged += (_, _) => { if (!_loadingCfg) { _cfg.ShowBoarding = _chkShowBoarding.Checked; SaveSettings(); } };
@@ -745,6 +806,41 @@ public class MainForm : Form
             _lblLineBadge.ForeColor = accTxt;
         }
         catch { }
+    }
+
+    private void ApplyLanguage()
+    {
+        _btnLang.Text = _isEn ? "EN" : "DE";
+        Text = T($"Fahrtverlauf - The Bus  v{Program.AppVersion}", $"Route Tracker - The Bus  v{Program.AppVersion}");
+        _lblTitle.Text = T("FAHRTVERLAUF", "ROUTE TRACKER");
+        _lblColTime.Text = T("ZEIT", "TIME");
+        _lblColDev.Text = T("ABW.", "DEV.");
+        _lblColStop.Text = T("HALTESTELLE", "BUS STOP");
+        _lblColDist.Text = T("DIST / PAX", "DIST / PAX");
+        _lblSetHead.Text = T("EINSTELLUNGEN", "SETTINGS");
+        _btnCloseSet.Text = T("Fertig", "Done");
+        _chkTopMost.Text = T("Immer im Vordergrund", "Always on top");
+        _chkOverlay.Text = T("Overlay-Modus (rahmenlos)", "Overlay mode (borderless)");
+        _chkMute.Text = T("Bon-Sound stumm", "Mute receipt sound");
+        _lblVol.Text = T("Lautstärke:", "Volume:");
+        _lblWinOp.Text = T("Fenster-Deckkraft:", "Window opacity:");
+        _lblObsOp.Text = T("OBS-Deckkraft:", "OBS opacity:");
+        _lblPreset.Text = T("Verkehrsbetrieb / Design:", "Transit Agency / Theme:");
+        _btnColor.Text = T("Farbe...", "Color...");
+        _btnUploadLogo.Text = T("Eigenes Logo...", "Custom Logo...");
+        _btnResetLogo.Text = T("Logo Reset", "Reset Logo");
+        _btnCss.Text = T("custom.css öffnen", "Open custom.css");
+        _btnBons.Text = T("Schichtbons-Ordner öffnen", "Open Receipts Folder");
+        _btnDualPcFw.Text = T("Dual-PC Firewall", "Dual-PC Firewall");
+        _lblAnzeige.Text = T("Haltestellen-Anzeigen (Fenster && OBS):", "Stop Badges (Window && OBS):");
+        _chkShowBoarding.Text = T("Einsteiger (+X)", "Boarding (+X)");
+        _chkShowAlighting.Text = T("Aussteiger (-X)", "Alighting (-X)");
+        _chkShowTickets.Text = T("Tickets / Kasse", "Tickets / Cash");
+        _lblObsUrl.Text = !string.IsNullOrEmpty(_lanIp)
+            ? T($"OBS / Dual-PC: {_dualPcUrl}  (Klick = Kopieren)", $"OBS / Dual-PC: {_dualPcUrl}  (Click to copy)")
+            : T("OBS Browser-Quelle: http://localhost:38450/  (Klick = Kopieren)", "OBS Browser Source: http://localhost:38450/  (Click to copy)");
+        _currentBonRating = GetRandomBonSpruch(_currentBonCat);
+        UpdateStopUI();
     }
 
     private void StartBonSound()
@@ -1000,7 +1096,7 @@ public class MainForm : Form
 
         string lineText = !string.IsNullOrEmpty(data.Line) ? data.Line : "--";
         string startStop = useTour ? tourStops[0].Name : (atronStops.Count > 0 ? atronStops[0].Name : "");
-        string endStop = useTour ? tourStops[^1].Name : (atronStops.Count > 0 ? atronStops[^1].Name : "Keine aktive Tour");
+        string endStop = useTour ? tourStops[^1].Name : (atronStops.Count > 0 ? atronStops[^1].Name : T("Keine aktive Tour", "No active tour"));
         string routeTitle = (!string.IsNullOrEmpty(startStop) && !string.IsNullOrEmpty(endStop) && startStop != endStop)
             ? $"{startStop} → {endStop}" : endStop;
 
@@ -1073,7 +1169,7 @@ public class MainForm : Form
 
         _lblStopBadge.Visible = stopReq;
         _lblQueueBadge.Visible = ticketQueue > 0 && _cfg.ShowTickets;
-        if (ticketQueue > 0) _lblQueueBadge.Text = $"KASSE: {ticketQueue}";
+        if (ticketQueue > 0) _lblQueueBadge.Text = T($"KASSE: {ticketQueue}", $"CASH: {ticketQueue}");
 
         if (isFinished && !_lastFinished && !_bonPrintedForTour)
         {
@@ -1107,7 +1203,9 @@ public class MainForm : Form
         }
 
         string curOffTxt = !string.IsNullOrEmpty(offsetStr) ? offsetStr : "+0:00";
-        _lblSumValues.Text = $"Halte: {cntHist} | Ein: {boarded} | Aus: {alighted} | Bus: {onboard} | Aktuell: {curOffTxt}";
+        _lblSumValues.Text = T(
+            $"Halte: {cntHist} | Ein: {boarded} | Aus: {alighted} | Bus: {onboard} | Aktuell: {curOffTxt}",
+            $"Stops: {cntHist} | In: {boarded} | Out: {alighted} | Bus: {onboard} | Now: {curOffTxt}");
 
         var renderRows = new List<RenderRow>();
         if (useTour)
@@ -1164,7 +1262,7 @@ public class MainForm : Form
 
         var payload = new ObsPayload
         {
-            InWorld = data.InWorld, Clock = _lblClock.Text, BusInfo = _lblBusInfo.Text,
+            InWorld = data.InWorld, Lang = _isEn ? "en" : "de", Clock = _lblClock.Text, BusInfo = _lblBusInfo.Text,
             BusModel = _busModelName, Line = lineText, StartStop = liveBon.StartStop,
             EndStop = endStop, RouteTitle = routeTitle, Summary = _lblSumValues.Text,
             Stats = new ObsStats { Stops = cntHist, Early = earlyTxt, Late = lateTxt, CurrentOff = curOffTxt, Onboard = onboard, Boarded = boarded, Alighted = alighted, MaxOnboard = maxOnboard, Tickets = tickets, TicketQueue = ticketQueue, StopReq = stopReq, Punctual = punctualPct },

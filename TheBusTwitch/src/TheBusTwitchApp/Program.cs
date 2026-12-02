@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -60,6 +61,7 @@ public class TwitchConfig
 {
     [JsonPropertyName("channel")] public string Channel { get; set; } = "";
     [JsonPropertyName("showNametags")] public bool ShowNametags { get; set; } = true;
+    [JsonPropertyName("language")] public string Language { get; set; } = "auto";
 }
 
 public class QueuePayload
@@ -252,9 +254,9 @@ public class MainForm : Form
     private readonly Dictionary<string, Button> _filterBtns = new();
     private readonly System.Windows.Forms.Timer _timer = new();
 
-    private Label _lblConn, _lblListTitle, _lblTracked, _lblUpdate;
+    private Label _lblConn, _lblListTitle, _lblTracked, _lblUpdate, _lblChan;
     private TextBox _txtChan;
-    private Button _btnConnect, _btnTest, _btnTrack, _btnUntrack;
+    private Button _btnConnect, _btnTest, _btnTrack, _btnUntrack, _btnLang;
     private CheckBox _chkNametags;
     private DoubleBufferedListView _lvList;
 
@@ -263,6 +265,17 @@ public class MainForm : Form
     private string _lastRenderKey = "";
     private bool _sawGameRunning;
     private string _updateUrl = "";
+    private string _langPref = "auto"; // "auto", "de", "en"
+    private bool _isEn;
+
+    private string T(string de, string en) => _isEn ? en : de;
+
+    private void ResolveLanguage()
+    {
+        if (_langPref == "en") _isEn = true;
+        else if (_langPref == "de") _isEn = false;
+        else _isEn = !CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("de", StringComparison.OrdinalIgnoreCase);
+    }
 
     public MainForm(bool autoStarted)
     {
@@ -277,6 +290,8 @@ public class MainForm : Form
 
         InitUI();
         LoadConfig();
+        ResolveLanguage();
+        ApplyLanguage();
         SaveConfigAndQueue();
 
         _timer.Interval = 450;
@@ -310,11 +325,32 @@ public class MainForm : Form
             Text = "Getrennt",
             Font = _fontSmall,
             ForeColor = _mutedColor,
-            Location = new Point(250, 16),
-            Size = new Size(168, 18),
+            Location = new Point(226, 16),
+            Size = new Size(154, 18),
             TextAlign = ContentAlignment.MiddleRight
         };
         Controls.Add(_lblConn);
+
+        _btnLang = new Button
+        {
+            Text = "DE",
+            Font = _fontSmall,
+            Location = new Point(386, 13),
+            Size = new Size(32, 22),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = _cardColor,
+            ForeColor = _textColor,
+            Cursor = Cursors.Hand
+        };
+        _btnLang.FlatAppearance.BorderSize = 0;
+        _btnLang.Click += (_, _) =>
+        {
+            _langPref = _isEn ? "de" : "en";
+            ResolveLanguage();
+            ApplyLanguage();
+            SaveConfigAndQueue();
+        };
+        Controls.Add(_btnLang);
 
         _lblUpdate = new Label
         {
@@ -343,14 +379,15 @@ public class MainForm : Form
         };
         Controls.Add(pnlCfg);
 
-        pnlCfg.Controls.Add(new Label
+        _lblChan = new Label
         {
             Text = "Twitch-Kanalname:",
             Font = _fontSmall,
             ForeColor = _mutedColor,
             Location = new Point(12, 10),
             AutoSize = true
-        });
+        };
+        pnlCfg.Controls.Add(_lblChan);
 
         _txtChan = new TextBox
         {
@@ -547,16 +584,33 @@ public class MainForm : Form
         }
     }
 
+    private void ApplyLanguage()
+    {
+        _btnLang.Text = _isEn ? "EN" : "DE";
+        _lblChan.Text = T("Twitch-Kanalname:", "Twitch Channel:");
+        _chkNametags.Text = T("3D-Namensschilder über Köpfen", "3D Nametags above heads");
+        _btnTest.Text = T("+ Test-Zuschauer", "+ Test Viewers");
+        _btnTrack.Text = T("Zeigen", "Highlight");
+        _btnUntrack.Text = T("Aufheben", "Clear");
+        if (_filterBtns.TryGetValue("ALLE", out var bAll)) bAll.Text = T("Alle", "All");
+        if (_filterBtns.TryGetValue("BUS", out var bBus)) bBus.Text = T("Im Bus", "On Bus");
+        if (_filterBtns.TryGetValue("WAIT", out var bWait)) bWait.Text = T("Wartet", "Waiting");
+        if (_filterBtns.TryGetValue("OTHER", out var bOth)) bOth.Text = T("Anderer Bus", "Other Bus");
+        if (_filterBtns.TryGetValue("POOL", out var bPool)) bPool.Text = T("Im Pool", "In Pool");
+        UpdateTrackLabel();
+        _lastRenderKey = "";
+    }
+
     private void UpdateTrackLabel()
     {
         if (!string.IsNullOrEmpty(_trackedUser))
         {
-            _lblTracked.Text = $"Markiert: {_trackedUser}";
+            _lblTracked.Text = T($"Markiert: {_trackedUser}", $"Highlighted: {_trackedUser}");
             _lblTracked.ForeColor = _cyanColor;
         }
         else
         {
-            _lblTracked.Text = "User anklicken -> Zeigen (oder Doppelklick)";
+            _lblTracked.Text = T("User anklicken -> Zeigen (oder Doppelklick)", "Click user -> Highlight (or double-click)");
             _lblTracked.ForeColor = _mutedColor;
         }
     }
@@ -582,6 +636,7 @@ public class MainForm : Form
             {
                 _txtChan.Text = cfg.Channel ?? "";
                 _chkNametags.Checked = cfg.ShowNametags;
+                if (!string.IsNullOrWhiteSpace(cfg.Language)) _langPref = cfg.Language.ToLowerInvariant();
             }
         }
         catch { }
@@ -591,7 +646,7 @@ public class MainForm : Form
     {
         try
         {
-            var cfg = new TwitchConfig { Channel = _txtChan.Text.Trim(), ShowNametags = _chkNametags.Checked };
+            var cfg = new TwitchConfig { Channel = _txtChan.Text.Trim(), ShowNametags = _chkNametags.Checked, Language = _langPref };
             File.WriteAllText(_cfgFile, JsonSerializer.Serialize(cfg, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
 
             var q = new QueuePayload
@@ -664,13 +719,15 @@ public class MainForm : Form
         {
             _lblConn.Text = $"Twitch: #{_txtChan.Text.Trim()}";
             _lblConn.ForeColor = _greenColor;
-            _btnConnect.Text = "Trennen";
+            _btnConnect.Text = T("Trennen", "Disconnect");
         }
         else
         {
-            _lblConn.Text = string.IsNullOrEmpty(_irc.LastError) ? $"Getrennt ({_viewers.Count} im Pool)" : $"Fehler: {_irc.LastError}";
+            _lblConn.Text = string.IsNullOrEmpty(_irc.LastError)
+                ? T($"Getrennt ({_viewers.Count} im Pool)", $"Disconnected ({_viewers.Count} in pool)")
+                : T($"Fehler: {_irc.LastError}", $"Error: {_irc.LastError}");
             _lblConn.ForeColor = _mutedColor;
-            _btnConnect.Text = "Verbinden";
+            _btnConnect.Text = T("Verbinden", "Connect");
         }
 
         var activeMap = new Dictionary<string, PassengerStatus>(StringComparer.OrdinalIgnoreCase);
@@ -699,9 +756,9 @@ public class MainForm : Form
             seen.Add(p.Name);
             bool myBus = p.MyBus ?? true;
             int prio; string cat; string sWord; Color sCol;
-            if (myBus && p.InBus) { prio = 1; cat = "BUS"; sWord = "Im Bus"; sCol = _greenColor; cntBus++; }
-            else if (myBus) { prio = 2; cat = "WAIT"; sWord = "Wartet"; sCol = Color.FromArgb(56, 189, 248); cntWait++; }
-            else { prio = 3; cat = "OTHER"; sWord = "Anderer Bus"; sCol = Color.FromArgb(251, 191, 36); cntOther++; }
+            if (myBus && p.InBus) { prio = 1; cat = "BUS"; sWord = T("Im Bus", "On Bus"); sCol = _greenColor; cntBus++; }
+            else if (myBus) { prio = 2; cat = "WAIT"; sWord = T("Wartet", "Waiting"); sCol = Color.FromArgb(56, 189, 248); cntWait++; }
+            else { prio = 3; cat = "OTHER"; sWord = T("Anderer Bus", "Other Bus"); sCol = Color.FromArgb(251, 191, 36); cntOther++; }
             string tStr = p.Ticket ? " + Ticket" : "";
             rows.Add((prio, cat, p.Name, p.Role, p.SubMonths, p.Partner, p.Color, sWord + tStr, sCol));
         }
@@ -710,7 +767,7 @@ public class MainForm : Form
         {
             if (!seen.Add(v.Name)) continue;
             cntPool++;
-            rows.Add((4, "POOL", v.Name, v.Role, v.SubMonths, v.Partner, v.Color, "Im Pool", _mutedColor));
+            rows.Add((4, "POOL", v.Name, v.Role, v.SubMonths, v.Partner, v.Color, T("Im Pool", "In Pool"), _mutedColor));
         }
 
         var filtered = (_activeFilter == "ALLE" ? rows : rows.Where(r => r.cat == _activeFilter))
@@ -718,7 +775,9 @@ public class MainForm : Form
             .ThenBy(r => r.name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        _lblListTitle.Text = $"ZUSCHAUER  (Bus: {cntBus} | Wartet: {cntWait} | Andere: {cntOther} | Pool: {cntPool})";
+        _lblListTitle.Text = T(
+            $"ZUSCHAUER  (Bus: {cntBus} | Wartet: {cntWait} | Andere: {cntOther} | Pool: {cntPool})",
+            $"VIEWERS  (Bus: {cntBus} | Waiting: {cntWait} | Other: {cntOther} | Pool: {cntPool})");
 
         string key = _activeFilter + "#" + _trackedUser + "#" + string.Join(";", filtered.Select(r => $"{r.name}|{r.role}|{r.subM}|{r.partner}|{r.hex}|{r.stateTxt}"));
         if (key == _lastRenderKey) return;
