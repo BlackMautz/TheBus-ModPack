@@ -10,6 +10,7 @@ using System.Net.Http;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -21,7 +22,7 @@ namespace TheBusTwitchApp;
 
 internal static class Program
 {
-    public const string AppVersion = "1.0.0";
+    public const string AppVersion = "2.0.0";
     public const string GitHubRepo = "BlackMautz/TheBus-ModPack";
 
     [STAThread]
@@ -55,6 +56,7 @@ public class ViewerEntry
     [JsonPropertyName("color")] public string Color { get; set; } = "";
     [JsonPropertyName("msg")] public string Msg { get; set; } = "";
     [JsonPropertyName("msgId")] public int MsgId { get; set; }
+    [JsonPropertyName("wantsRide")] public bool WantsRide { get; set; }
 }
 
 public class TwitchConfig
@@ -62,11 +64,13 @@ public class TwitchConfig
     [JsonPropertyName("channel")] public string Channel { get; set; } = "";
     [JsonPropertyName("showNametags")] public bool ShowNametags { get; set; } = true;
     [JsonPropertyName("language")] public string Language { get; set; } = "auto";
+    [JsonPropertyName("onlyCommandJoin")] public bool OnlyCommandJoin { get; set; } = false;
 }
 
 public class QueuePayload
 {
     [JsonPropertyName("showNametags")] public bool ShowNametags { get; set; } = true;
+    [JsonPropertyName("onlyCommandJoin")] public bool OnlyCommandJoin { get; set; } = false;
     [JsonPropertyName("trackedUser")] public string TrackedUser { get; set; } = "";
     [JsonPropertyName("viewers")] public List<ViewerEntry> Viewers { get; set; } = new();
 }
@@ -75,6 +79,7 @@ public class CrowdStatusPayload
 {
     [JsonPropertyName("inWorld")] public bool InWorld { get; set; }
     [JsonPropertyName("passengers")] public List<PassengerStatus> Passengers { get; set; } = new();
+    [JsonPropertyName("completed")] public Dictionary<string, int> Completed { get; set; } = new();
 }
 
 public class PassengerStatus
@@ -84,6 +89,7 @@ public class PassengerStatus
     [JsonPropertyName("subMonths")] public int SubMonths { get; set; }
     [JsonPropertyName("partner")] public bool Partner { get; set; }
     [JsonPropertyName("color")] public string Color { get; set; } = "";
+    [JsonPropertyName("state")] public string State { get; set; } = "";
     [JsonPropertyName("myBus")] public bool? MyBus { get; set; }
     [JsonPropertyName("inBus")] public bool InBus { get; set; }
     [JsonPropertyName("ticket")] public bool Ticket { get; set; }
@@ -98,6 +104,7 @@ public class TwitchIrcClient
     public ConcurrentQueue<ViewerEntry> Events { get; } = new();
     public string LastError { get; private set; } = "";
     public bool Connected { get; private set; }
+    public bool Connecting { get; private set; }
 
     public void Start(string channel)
     {
@@ -105,6 +112,8 @@ public class TwitchIrcClient
         if (string.IsNullOrWhiteSpace(channel)) return;
         channel = channel.Trim().ToLowerInvariant().TrimStart('#');
         _running = true;
+        Connecting = true;
+        LastError = "";
         _thread = new Thread(() => Run(channel)) { IsBackground = true };
         _thread.Start();
     }
@@ -113,6 +122,7 @@ public class TwitchIrcClient
     {
         _running = false;
         Connected = false;
+        Connecting = false;
         LastError = "";
         try { _ssl?.Close(); } catch { }
         try { _tcp?.Close(); } catch { }
@@ -136,6 +146,7 @@ public class TwitchIrcClient
             writer.WriteLine("CAP REQ :twitch.tv/tags twitch.tv/commands");
             writer.WriteLine("JOIN #" + channel);
             Connected = true;
+            Connecting = false;
             LastError = "";
 
             while (_running)
@@ -194,12 +205,25 @@ public class TwitchIrcClient
                     if (colonIdx >= 0 && colonIdx + 2 < line.Length)
                     {
                         msgText = line[(colonIdx + 2)..].Trim().Replace("\r", "").Replace("\n", " ");
-                        if (msgText.Length > 45) msgText = msgText[..45] + "...";
+                        if (msgText.StartsWith("\x01ACTION ", StringComparison.Ordinal) && msgText.EndsWith("\x01"))
+                            msgText = "* " + msgText[8..^1].Trim();
+                        else
+                            msgText = msgText.Replace("\x01", "");
+                        msgText = Regex.Replace(msgText, @"[\uD800-\uDFFF]+|[\u00AD\u034F\u061C\u180E\u200B-\u200F\u2060-\u206F\uFE00-\uFE0F\uFEFF]", "");
+                        msgText = Regex.Replace(msgText, @"\s+", " ").Trim();
+                        if (msgText.Length > 130)
+                        {
+                            int sp = msgText.LastIndexOf(' ', 126);
+                            msgText = (sp > 75 ? msgText[..sp] : msgText[..126]).TrimEnd() + "...";
+                        }
                     }
                 }
 
-                if (!string.IsNullOrEmpty(name))
+                                                if (!string.IsNullOrEmpty(name))
                 {
+                    string lowM = msgText.ToLowerInvariant();
+                    bool cmdRide = Regex.IsMatch(lowM, @"(?:^|\s)!(?:mitfahren|bus|join)\b");
+                    if (cmdRide && lowM.Trim() == "!mitfahren") msgText = "Möchte mitfahren!";
                     Events.Enqueue(new ViewerEntry
                     {
                         Name = name,
@@ -208,7 +232,8 @@ public class TwitchIrcClient
                         Partner = isPartner,
                         Color = hexColor,
                         Msg = msgText,
-                        MsgId = 1
+                        MsgId = 1,
+                        WantsRide = cmdRide
                     });
                 }
             }
@@ -220,12 +245,23 @@ public class TwitchIrcClient
         finally
         {
             Connected = false;
+            Connecting = false;
         }
     }
 }
 
 public class MainForm : Form
 {
+    private static readonly JsonSerializerOptions JsonWriteCompact = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+    private static readonly JsonSerializerOptions JsonWritePretty = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
     private readonly bool _autoStarted;
     private readonly string _modDir;
     private readonly string _ipcDir;
@@ -243,6 +279,7 @@ public class MainForm : Form
     private readonly Color _modColor = Color.FromArgb(0, 255, 127);
     private readonly Color _vipColor = Color.FromArgb(255, 105, 180);
     private readonly Color _subColor = Color.FromArgb(250, 204, 21);
+    private readonly Color _walkColor = Color.FromArgb(180, 190, 210);
 
     private readonly Font _fontTitle = new("Segoe UI", 12f, FontStyle.Bold);
     private readonly Font _fontBold = new("Segoe UI", 9.5f, FontStyle.Bold);
@@ -257,15 +294,17 @@ public class MainForm : Form
     private Label _lblConn, _lblListTitle, _lblTracked, _lblUpdate, _lblChan;
     private TextBox _txtChan;
     private Button _btnConnect, _btnTest, _btnTrack, _btnUntrack, _btnLang;
-    private CheckBox _chkNametags;
+    private CheckBox _chkNametags, _chkOnlyCmd;
+    private Label _lblCmdHint;
     private DoubleBufferedListView _lvList;
 
     private string _activeFilter = "ALLE";
     private string _trackedUser = "";
     private string _lastRenderKey = "";
+    private readonly Dictionary<string, int> _lastCompletedCount = new(StringComparer.OrdinalIgnoreCase);
     private bool _sawGameRunning;
     private string _updateUrl = "";
-    private string _langPref = "auto"; // "auto", "de", "en"
+    private string _langPref = "auto";
     private bool _isEn;
 
     private string T(string de, string en) => _isEn ? en : de;
@@ -304,7 +343,7 @@ public class MainForm : Form
     private void InitUI()
     {
         Text = $"The Bus - Twitch Crowd  v{Program.AppVersion}";
-        Size = new Size(450, 600);
+        Size = new Size(450, 626);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = _bgColor;
         ForeColor = _textColor;
@@ -374,7 +413,7 @@ public class MainForm : Form
         var pnlCfg = new Panel
         {
             Location = new Point(16, 54),
-            Size = new Size(402, 110),
+            Size = new Size(402, 136),
             BackColor = _cardColor
         };
         Controls.Add(pnlCfg);
@@ -413,16 +452,16 @@ public class MainForm : Form
         _btnConnect.FlatAppearance.BorderSize = 0;
         _btnConnect.Click += (_, _) =>
         {
-            if (_irc.Connected)
+            if (_irc.Connected || _irc.Connecting)
             {
                 _irc.Stop();
-                _btnConnect.Text = "Verbinden";
+                _btnConnect.Text = T("Verbinden", "Connect");
             }
             else
             {
                 SaveConfigAndQueue();
                 _irc.Start(_txtChan.Text);
-                _btnConnect.Text = "Trennen";
+                _btnConnect.Text = T("Trennen", "Disconnect");
             }
         };
         pnlCfg.Controls.Add(_btnConnect);
@@ -450,25 +489,63 @@ public class MainForm : Form
             Cursor = Cursors.Hand
         };
         _btnTest.Click += (_, _) => AddTestViewers();
-        pnlCfg.Controls.Add(_btnTest);
+                pnlCfg.Controls.Add(_btnTest);
+
+        _chkOnlyCmd = new CheckBox
+        {
+            Text = "Nur mit !mitfahren",
+            Font = _fontNorm,
+            Checked = false,
+            Location = new Point(12, 98),
+            AutoSize = true
+        };
+        _chkOnlyCmd.CheckedChanged += (_, _) => SaveConfigAndQueue();
+        pnlCfg.Controls.Add(_chkOnlyCmd);
+
+        _lblCmdHint = new Label
+        {
+            Text = "Chat-Befehl: !mitfahren",
+            Font = _fontSmall,
+            ForeColor = _mutedColor,
+            Location = new Point(172, 101),
+            Size = new Size(184, 18),
+            TextAlign = ContentAlignment.MiddleRight
+        };
+                pnlCfg.Controls.Add(_lblCmdHint);
+
+        var btnHelp = new Button
+        {
+            Text = "?",
+            Font = _fontBold,
+            Location = new Point(362, 97),
+            Size = new Size(28, 24),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(56, 189, 248),
+            ForeColor = Color.Black,
+            Cursor = Cursors.Hand
+        };
+        btnHelp.FlatAppearance.BorderSize = 0;
+        btnHelp.Click += (_, _) => ShowHelpDialog();
+        pnlCfg.Controls.Add(btnHelp);
 
         _lblListTitle = new Label
         {
-            Text = "ZUSCHAUER  (Bus: 0 | Wartet: 0 | Andere: 0 | Pool: 0)",
+            Text = "ZUSCHAUER  (Bus: 0 | Wartet: 0 | Andere: 0 | Zu Fuß: 0 | Pool: 0)",
             Font = _fontSmall,
             ForeColor = _mutedColor,
-            Location = new Point(16, 174),
+            Location = new Point(16, 200),
             Size = new Size(402, 16)
         };
         Controls.Add(_lblListTitle);
 
         var filterDefs = new (string key, string text, int x, int w)[]
         {
-            ("ALLE",  "Alle",        16,  54),
-            ("BUS",   "Im Bus",      74,  68),
-            ("WAIT",  "Wartet",      146, 68),
-            ("OTHER", "Anderer Bus", 218, 104),
-            ("POOL",  "Im Pool",     326, 92)
+            ("ALLE",  "Alle",     16,  42),
+            ("BUS",   "Im Bus",   62,  58),
+            ("WAIT",  "Wartet",   124, 58),
+            ("OTHER", "Anderer",  186, 68),
+            ("WALK",  "Zu Fuß",   258, 76),
+            ("POOL",  "Im Pool",  338, 80)
         };
         foreach (var fd in filterDefs)
         {
@@ -477,7 +554,7 @@ public class MainForm : Form
                 Text = fd.text,
                 Tag = fd.key,
                 Font = _fontSmall,
-                Location = new Point(fd.x, 194),
+                Location = new Point(fd.x, 220),
                 Size = new Size(fd.w, 24),
                 FlatStyle = FlatStyle.Flat,
                 Cursor = Cursors.Hand
@@ -496,7 +573,7 @@ public class MainForm : Form
 
         _lvList = new DoubleBufferedListView
         {
-            Location = new Point(16, 224),
+            Location = new Point(16, 250),
             Size = new Size(402, 282),
             BackColor = _cardColor,
             ForeColor = _textColor,
@@ -515,7 +592,7 @@ public class MainForm : Form
 
         var pnlTrack = new Panel
         {
-            Location = new Point(16, 512),
+            Location = new Point(16, 538),
             Size = new Size(402, 32),
             BackColor = _cardColor
         };
@@ -574,6 +651,87 @@ public class MainForm : Form
         };
     }
 
+    private void ShowHelpDialog()
+    {
+        using var dlg = new Form
+        {
+            Text = T("Twitch Crowd - Anleitung & Infos", "Twitch Crowd - Guide & Info"),
+            Size = new Size(520, 470),
+            StartPosition = FormStartPosition.CenterParent,
+            BackColor = _bgColor,
+            ForeColor = _textColor,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false
+        };
+
+        var rtb = new RichTextBox
+        {
+            Location = new Point(12, 12),
+            Size = new Size(480, 372),
+            BackColor = _cardColor,
+            ForeColor = _textColor,
+            Font = _fontNorm,
+            ReadOnly = true,
+            WordWrap = true,
+            BorderStyle = BorderStyle.None
+        };
+
+        void Sec(string title, Color col, string body)
+        {
+            rtb.SelectionColor = col;
+            rtb.SelectionFont = _fontBold;
+            rtb.AppendText(title + Environment.NewLine);
+            rtb.SelectionColor = _textColor;
+            rtb.SelectionFont = _fontNorm;
+            rtb.AppendText(body + Environment.NewLine + Environment.NewLine);
+        }
+
+        Sec(T("1. TWITCH VERBINDEN", "1. CONNECT TWITCH"), _twitchColor,
+            T("• Einfach deinen Twitch-Kanalnamen eintragen und auf 'Verbinden' klicken (kein Login nötig!).",
+              "• Simply enter your Twitch channel name and click 'Connect' (no login required!)."));
+
+        Sec(T("2. MITFAHREN PER !mitfahren", "2. RIDE ALONG WITH !mitfahren"), _greenColor,
+            T("• Schreibt ein Zuschauer '!mitfahren' im Chat, landet er als 'Wartet (Mitfahrt)' ganz vorne fÜr deinen Bus.\n" +
+              "• Sobald an einer Haltestelle (bis 120 m) ein Fahrgast auf deinen Bus wartet, bekommt der Zuschauer ihn und steigt bei dir ein.\n" +
+              "• Nach dem Aussteigen wird sein '!mitfahren' wieder frei, damit andere Zuschauer als Nächstes drankommen!\n" +
+              "• Haken 'Nur mit !mitfahren': AUS = alle Chatter spielen mit (!mitfahren hat Vorrang) | AN = nur '!mitfahren'-Schreiber.",
+              "• Typing '!mitfahren' puts a viewer at the front as 'Waiting (Ride)' for your bus.\n" +
+              "• Once a passenger waits at a stop (< 120 m), the viewer gets assigned and boards your bus.\n" +
+              "• After getting off, '!mitfahren' resets so other viewers get their turn!\n" +
+              "• 'Require !mitfahren': OFF = all chatters join (!mitfahren gets priority) | ON = only '!mitfahren' users."));
+
+        Sec(T("3. NAMENSSCHILDER & SPRECHBLASEN", "3. NAMETAGS & CHAT BUBBLES"), _subColor,
+            T("• Über den Köpfen stehen die Twitch-Namen in Rollenfarben (Mod = GrÜn, VIP = Pink, Sub = Gold).\n" +
+              "• Chat-Nachrichten erscheinen fÜr 12 Sekunden mehrzeilig (bis 130 Zeichen) Über dem Kopf.",
+              "• Viewer names appear above heads in role colors (Mod = Green, VIP = Pink, Sub = Gold).\n" +
+              "• Chat messages appear for 12 seconds (up to 130 chars, multi-line) above the head."));
+
+        Sec(T("4. ZUSCHAUER IM SPIEL FINDEN (ZEIGEN)", "4. FIND VIEWERS IN-GAME (HIGHLIGHT)"), _cyanColor,
+            T("• Klicke auf einen Namen in der Liste und drÜcke 'Zeigen' (oder Doppelklick): Die Figur leuchtet hellblau mit Meter-Angabe durch Wände durch!",
+              "• Click a name in the list and press 'Highlight' (or double-click): The NPC glows cyan with meter distance even through walls!"));
+
+        rtb.SelectionStart = 0;
+        rtb.ScrollToCaret();
+        dlg.Controls.Add(rtb);
+
+        var btnClose = new Button
+        {
+            Text = T("Schließen", "Close"),
+            Font = _fontBold,
+            Location = new Point(392, 394),
+            Size = new Size(100, 28),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = _twitchColor,
+            ForeColor = Color.White
+        };
+        btnClose.FlatAppearance.BorderSize = 0;
+        btnClose.Click += (_, _) => dlg.Close();
+        dlg.Controls.Add(btnClose);
+
+        dlg.ShowDialog(this);
+    }
+
     private void UpdateFilterStyles()
     {
         foreach (var kv in _filterBtns)
@@ -590,12 +748,15 @@ public class MainForm : Form
         _lblChan.Text = T("Twitch-Kanalname:", "Twitch Channel:");
         _chkNametags.Text = T("3D-Namensschilder über Köpfen", "3D Nametags above heads");
         _btnTest.Text = T("+ Test-Zuschauer", "+ Test Viewers");
+        _chkOnlyCmd.Text = T("Nur mit !mitfahren", "Require !mitfahren");
+        _lblCmdHint.Text = T("Chat-Befehl: !mitfahren", "Chat command: !mitfahren");
         _btnTrack.Text = T("Zeigen", "Highlight");
         _btnUntrack.Text = T("Aufheben", "Clear");
         if (_filterBtns.TryGetValue("ALLE", out var bAll)) bAll.Text = T("Alle", "All");
         if (_filterBtns.TryGetValue("BUS", out var bBus)) bBus.Text = T("Im Bus", "On Bus");
         if (_filterBtns.TryGetValue("WAIT", out var bWait)) bWait.Text = T("Wartet", "Waiting");
-        if (_filterBtns.TryGetValue("OTHER", out var bOth)) bOth.Text = T("Anderer Bus", "Other Bus");
+        if (_filterBtns.TryGetValue("OTHER", out var bOth)) bOth.Text = T("Anderer", "Other");
+        if (_filterBtns.TryGetValue("WALK", out var bWalk)) bWalk.Text = T("Zu Fuß", "Walking");
         if (_filterBtns.TryGetValue("POOL", out var bPool)) bPool.Text = T("Im Pool", "In Pool");
         UpdateTrackLabel();
         _lastRenderKey = "";
@@ -636,6 +797,7 @@ public class MainForm : Form
             {
                 _txtChan.Text = cfg.Channel ?? "";
                 _chkNametags.Checked = cfg.ShowNametags;
+                _chkOnlyCmd.Checked = cfg.OnlyCommandJoin;
                 if (!string.IsNullOrWhiteSpace(cfg.Language)) _langPref = cfg.Language.ToLowerInvariant();
             }
         }
@@ -646,16 +808,19 @@ public class MainForm : Form
     {
         try
         {
-            var cfg = new TwitchConfig { Channel = _txtChan.Text.Trim(), ShowNametags = _chkNametags.Checked, Language = _langPref };
-            File.WriteAllText(_cfgFile, JsonSerializer.Serialize(cfg, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+            var cfg = new TwitchConfig { Channel = _txtChan.Text.Trim(), ShowNametags = _chkNametags.Checked, OnlyCommandJoin = _chkOnlyCmd.Checked, Language = _langPref };
+            File.WriteAllText(_cfgFile, JsonSerializer.Serialize(cfg, JsonWritePretty), new UTF8Encoding(false));
 
             var q = new QueuePayload
             {
                 ShowNametags = _chkNametags.Checked,
+                OnlyCommandJoin = _chkOnlyCmd.Checked,
                 TrackedUser = _trackedUser,
                 Viewers = _viewers
             };
-            File.WriteAllText(_queueFile, JsonSerializer.Serialize(q), new UTF8Encoding(false));
+            string tmp = _queueFile + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(q, JsonWriteCompact), new UTF8Encoding(false));
+            File.Move(tmp, _queueFile, overwrite: true);
         }
         catch { }
     }
@@ -664,8 +829,8 @@ public class MainForm : Form
     {
         var samples = new[]
         {
-            new ViewerEntry { Name = "Nooreax",       Role = "MOD",     SubMonths = 36, Partner = false, Color = "#00FF7F" },
-            new ViewerEntry { Name = "BlackMautz",    Role = "VIP",     SubMonths = 18, Partner = false, Color = "#FF69B4" },
+            new ViewerEntry { Name = "Nooreax",       Role = "MOD",     SubMonths = 36, Partner = false, Color = "#00FF7F", WantsRide = true },
+            new ViewerEntry { Name = "BlackMautz",    Role = "VIP",     SubMonths = 18, Partner = false, Color = "#FF69B4", WantsRide = true },
             new ViewerEntry { Name = "BusFan99",      Role = "FOUNDER", SubMonths = 24, Partner = false, Color = "#FFD700" },
             new ViewerEntry { Name = "Lisa_LP",       Role = "SUB",     SubMonths = 9,  Partner = true,  Color = "#A970FF" },
             new ViewerEntry { Name = "MaxMustermann", Role = "VIEWER",  SubMonths = 0,  Partner = false, Color = "#38BDF8" },
@@ -679,9 +844,35 @@ public class MainForm : Form
         SaveConfigAndQueue();
     }
 
+    private static bool IsGameRunning()
+    {
+        int myPid = Environment.ProcessId;
+        var procs = Process.GetProcesses();
+        bool found = false;
+        foreach (var p in procs)
+        {
+            try
+            {
+                if (!found && p.Id != myPid)
+                {
+                    string pn = p.ProcessName;
+                    if (pn.Equals("TheBus", StringComparison.OrdinalIgnoreCase) ||
+                        pn.StartsWith("TheBus-", StringComparison.OrdinalIgnoreCase) ||
+                        pn.StartsWith("TheBus_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        found = true;
+                    }
+                }
+            }
+            catch { }
+            finally { p.Dispose(); }
+        }
+        return found;
+    }
+
     private void OnTick()
     {
-        bool busRunning = Process.GetProcessesByName("TheBus").Length > 0 || Process.GetProcesses().Any(p => p.ProcessName.StartsWith("TheBus", StringComparison.OrdinalIgnoreCase));
+        bool busRunning = IsGameRunning();
         if (busRunning) _sawGameRunning = true;
         else if (_autoStarted && _sawGameRunning)
         {
@@ -696,6 +887,7 @@ public class MainForm : Form
             var ex = _viewers.FirstOrDefault(v => v.Name.Equals(ev.Name, StringComparison.OrdinalIgnoreCase));
             if (ex == null)
             {
+                if (_chkOnlyCmd.Checked && !ev.WantsRide ) continue;
                 _viewers.Add(ev);
                 changed = true;
             }
@@ -705,6 +897,7 @@ public class MainForm : Form
                 ex.SubMonths = ev.SubMonths;
                 ex.Partner = ev.Partner;
                 if (!string.IsNullOrEmpty(ev.Color)) ex.Color = ev.Color;
+                if (ev.WantsRide) ex.WantsRide = true;
                 if (!string.IsNullOrEmpty(ev.Msg))
                 {
                     ex.Msg = ev.Msg;
@@ -713,12 +906,18 @@ public class MainForm : Form
                 changed = true;
             }
         }
-        if (changed) SaveConfigAndQueue();
+        
 
         if (_irc.Connected)
         {
             _lblConn.Text = $"Twitch: #{_txtChan.Text.Trim()}";
             _lblConn.ForeColor = _greenColor;
+            _btnConnect.Text = T("Trennen", "Disconnect");
+        }
+        else if (_irc.Connecting)
+        {
+            _lblConn.Text = T("Verbinde...", "Connecting...");
+            _lblConn.ForeColor = _mutedColor;
             _btnConnect.Text = T("Trennen", "Disconnect");
         }
         else
@@ -743,22 +942,61 @@ public class MainForm : Form
                     foreach (var p in st.Passengers)
                         if (!string.IsNullOrEmpty(p.Name)) activeMap[p.Name] = p;
                 }
+                if (st?.Completed != null)
+                {
+                    foreach (var kv in st.Completed)
+                    {
+                        int prev = _lastCompletedCount.TryGetValue(kv.Key, out int pc) ? pc : 0;
+                        if (kv.Value > prev)
+                        {
+                            _lastCompletedCount[kv.Key] = kv.Value;
+                            var doneV = _viewers.FirstOrDefault(v => v.Name.Equals(kv.Key, StringComparison.OrdinalIgnoreCase));
+                            if (doneV != null)
+                            {
+                                doneV.WantsRide = false;
+                                _viewers.Remove(doneV);
+                                if (!_chkOnlyCmd.Checked) _viewers.Add(doneV);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
             }
             catch { }
         }
 
+        if (changed) SaveConfigAndQueue();
+
         var rows = new List<(int prio, string cat, string name, string role, int subM, bool partner, string hex, string stateTxt, Color stateCol)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        int cntBus = 0, cntWait = 0, cntOther = 0, cntPool = 0;
+        int cntBus = 0, cntWait = 0, cntOther = 0, cntWalk = 0, cntPool = 0;
 
         foreach (var p in activeMap.Values)
         {
             seen.Add(p.Name);
-            bool myBus = p.MyBus ?? true;
+            string stCode = p.State;
+            if (string.IsNullOrEmpty(stCode))
+            {
+                bool myBus = p.MyBus ?? true;
+                stCode = (myBus && p.InBus) ? "BUS" : (myBus ? "WAIT" : "OTHER");
+            }
+
             int prio; string cat; string sWord; Color sCol;
-            if (myBus && p.InBus) { prio = 1; cat = "BUS"; sWord = T("Im Bus", "On Bus"); sCol = _greenColor; cntBus++; }
-            else if (myBus) { prio = 2; cat = "WAIT"; sWord = T("Wartet", "Waiting"); sCol = Color.FromArgb(56, 189, 248); cntWait++; }
-            else { prio = 3; cat = "OTHER"; sWord = T("Anderer Bus", "Other Bus"); sCol = Color.FromArgb(251, 191, 36); cntOther++; }
+            switch (stCode)
+            {
+                case "BUS":
+                    prio = 1; cat = "BUS"; sWord = T("Im Bus", "On Bus"); sCol = _greenColor; cntBus++;
+                    break;
+                case "WAIT":
+                    prio = 2; cat = "WAIT"; sWord = T("Wartet", "Waiting"); sCol = Color.FromArgb(56, 189, 248); cntWait++;
+                    break;
+                case "OTHER":
+                    prio = 3; cat = "OTHER"; sWord = T("Anderer Bus", "Other Bus"); sCol = Color.FromArgb(251, 191, 36); cntOther++;
+                    break;
+                default:
+                    prio = 4; cat = "WALK"; sWord = T("Zu Fuß", "Walking"); sCol = _walkColor; cntWalk++;
+                    break;
+            }
             string tStr = p.Ticket ? " + Ticket" : "";
             rows.Add((prio, cat, p.Name, p.Role, p.SubMonths, p.Partner, p.Color, sWord + tStr, sCol));
         }
@@ -767,7 +1005,7 @@ public class MainForm : Form
         {
             if (!seen.Add(v.Name)) continue;
             cntPool++;
-            rows.Add((4, "POOL", v.Name, v.Role, v.SubMonths, v.Partner, v.Color, T("Im Pool", "In Pool"), _mutedColor));
+            rows.Add((5, "POOL", v.Name, v.Role, v.SubMonths, v.Partner, v.Color, (v.WantsRide ? T("Wartet (Mitfahrt)", "Waiting (Ride)") : T("Im Pool", "In Pool")), (v.WantsRide ? _twitchColor : _mutedColor)));
         }
 
         var filtered = (_activeFilter == "ALLE" ? rows : rows.Where(r => r.cat == _activeFilter))
@@ -776,8 +1014,8 @@ public class MainForm : Form
             .ToList();
 
         _lblListTitle.Text = T(
-            $"ZUSCHAUER  (Bus: {cntBus} | Wartet: {cntWait} | Andere: {cntOther} | Pool: {cntPool})",
-            $"VIEWERS  (Bus: {cntBus} | Waiting: {cntWait} | Other: {cntOther} | Pool: {cntPool})");
+            $"ZUSCHAUER  (Bus: {cntBus} | Wartet: {cntWait} | Andere: {cntOther} | Zu Fuß: {cntWalk} | Pool: {cntPool})",
+            $"VIEWERS  (Bus: {cntBus} | Wait: {cntWait} | Other: {cntOther} | Walk: {cntWalk} | Pool: {cntPool})");
 
         string key = _activeFilter + "#" + _trackedUser + "#" + string.Join(";", filtered.Select(r => $"{r.name}|{r.role}|{r.subM}|{r.partner}|{r.hex}|{r.stateTxt}"));
         if (key == _lastRenderKey) return;
@@ -849,7 +1087,7 @@ public class MainForm : Form
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("TheBusTwitch/" + Program.AppVersion);
             var resp = await http.GetAsync($"https://api.github.com/repos/{Program.GitHubRepo}/releases/latest");
-            if (!resp.IsSuccessStatusCode) return; // Still private or no release yet -> silent
+            if (!resp.IsSuccessStatusCode) return;
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
             string tag = doc.RootElement.TryGetProperty("tag_name", out var tEl) ? (tEl.GetString() ?? "").TrimStart('v', 'V') : "";
             string htmlUrl = doc.RootElement.TryGetProperty("html_url", out var uEl) ? (uEl.GetString() ?? "") : "";

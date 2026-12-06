@@ -76,7 +76,7 @@ public class MainForm : Form
     private Panel _pnlHeader, _pnlAccent, _pnlSub, _pnlSummary, _pnlBonOverlay, _pnlBonPaper, _pnlSettings;
     private DoubleBufferedPanel _pnlList;
     private Label _lblTitle, _lblClock, _lblLineBadge, _lblBusInfo, _lblBusModelHdr;
-    private Label _lblStopBadge, _lblQueueBadge, _lblSumValues, _lblObsUrl, _lblBonText, _lblUpdate;
+    private Label _lblStopBadge, _lblWheelBadge, _lblQueueBadge, _lblSumValues, _lblObsUrl, _lblBonText, _lblUpdate;
     private Label _lblColTime, _lblColDev, _lblColStop, _lblColDist;
     private Label _lblSetHead, _lblVol, _lblWinOp, _lblObsOp, _lblPreset, _lblAnzeige;
     private Button _btnPrintBon, _btnSettings, _btnLang, _btnCloseSet, _btnColor, _btnUploadLogo, _btnResetLogo, _btnCss, _btnBons;
@@ -111,8 +111,10 @@ public class MainForm : Form
     private string _busModelName = "";
     private string _lastTourSig = "";
     private int _lastTourIdx = -1;
+    private int _reachedStopIdx = -1;
     private string _lastValidOffset = "";
     private bool _lastFinished;
+    private int _tourStartAcc = -1, _tourStartProp = -1, _tourStartBrk = -1, _tourStartSpd = -1;
     private bool _bonVisible;
     private bool _bonPrintedForTour;
     private int _bonTriggerId;
@@ -346,7 +348,7 @@ public class MainForm : Form
         _pnlAccent = new Panel { Location = new Point(0, 0), Size = new Size(440, 3), BackColor = Color.FromArgb(225, 29, 72) };
         _pnlHeader.Controls.Add(_pnlAccent);
 
-        _lblTitle = new Label { Text = "FAHRTVERLAUF", Font = _fontSmall, ForeColor = _textColor, Location = new Point(14, 9), Size = new Size(155, 18) };
+        _lblTitle = new Label { Text = "FAHRTVERLAUF", Font = _fontSmall, ForeColor = _textColor, Location = new Point(14, 9), Size = new Size(118, 18) };
         _pnlHeader.Controls.Add(_lblTitle);
 
         _lblStopBadge = new Label
@@ -355,12 +357,25 @@ public class MainForm : Form
             Font = _fontSmall,
             BackColor = Color.FromArgb(220, 38, 38),
             ForeColor = Color.White,
-            Location = new Point(172, 8),
-            Size = new Size(42, 18),
+            Location = new Point(134, 8),
+            Size = new Size(38, 18),
             TextAlign = ContentAlignment.MiddleCenter,
             Visible = false
         };
-        _pnlHeader.Controls.Add(_lblStopBadge);
+                _pnlHeader.Controls.Add(_lblStopBadge);
+
+        _lblWheelBadge = new Label
+        {
+            Text = "\u267F",
+            Font = _fontSmall,
+            BackColor = Color.FromArgb(2, 132, 199),
+            ForeColor = Color.White,
+            Location = new Point(175, 8),
+            Size = new Size(22, 18),
+            TextAlign = ContentAlignment.MiddleCenter,
+            Visible = false
+        };
+        _pnlHeader.Controls.Add(_lblWheelBadge);
 
         _lblQueueBadge = new Label
         {
@@ -561,7 +576,7 @@ public class MainForm : Form
         _pnlBonPaper = new Panel
         {
             Location = new Point(44, -330),
-            Size = new Size(336, 358),
+            Size = new Size(336, 386),
             BackColor = Color.FromArgb(247, 245, 238),
             Cursor = Cursors.Hand
         };
@@ -570,7 +585,7 @@ public class MainForm : Form
         _lblBonText = new Label
         {
             Location = new Point(12, 10),
-            Size = new Size(312, 338),
+            Size = new Size(312, 370),
             Font = _fontMono,
             ForeColor = Color.FromArgb(24, 24, 27),
             BackColor = Color.Transparent,
@@ -914,7 +929,7 @@ public class MainForm : Form
 
     private static void SaveBonPng(BonPayload b, string filePath)
     {
-        int w = 420, h = 580;
+        int w = 420, h = 650;
         using var bmp = new Bitmap(w, h);
         using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -958,7 +973,10 @@ public class MainForm : Form
         DrawRow("EINGESTIEGEN:", b.Boarded.ToString());
         DrawRow("AUSGESTIEGEN:", b.Alighted.ToString());
         DrawRow("MAX. IM BUS:", b.MaxOnboard.ToString());
-        DrawRow("TICKETS VERK.:", b.Tickets.ToString());
+                DrawRow("TICKETS VERK.:", b.Tickets.ToString());
+        DrawRow("STEHENGELASSEN:", b.LeftBehind.ToString());
+        DrawRow("BLITZER:", b.Speedings.ToString());
+        DrawRow("VORFÄLLE:", b.Incidents.ToString());
         y += 4; g.DrawLine(penDash, 20, y, w - 20, y); y += 12;
 
         DrawRow("PÜNKTLICHKEIT:", $"{b.PunctualPct}%");
@@ -1084,15 +1102,27 @@ public class MainForm : Form
             b = Regex.Replace(b, @"_C$", "");
             b = b.Replace('_', ' ');
             b = Regex.Replace(b, @"\s+\dDoor\b", "");
-            _busModelName = Regex.Replace(b, @"\s+", " ").Trim();
+            string cleanModel = Regex.Replace(b, @"\s+", " ").Trim();
+            _busModelName = !string.IsNullOrWhiteSpace(data.Wagon) ? $"Wagen {data.Wagon} | {cleanModel}" : cleanModel;
         }
 
-        _lblClock.Text = data.InWorld ? (!string.IsNullOrEmpty(data.Time) ? data.Time : "--:--:--") : "Standby";
+        _lblClock.Text = !data.InWorld ? "Standby" : (data.GamePaused ? "PAUSE" : (!string.IsNullOrEmpty(data.Time) ? data.Time : "--:--:--"));
 
         var tourStops = data.TourStops ?? new List<LuaTourStop>();
         var atronStops = data.AtronStops ?? new List<LuaAtronStop>();
         bool useTour = tourStops.Count > 0;
-        int curIdx = useTour ? Math.Clamp(data.CurIdx, 0, tourStops.Count - 1) : 0;
+                int rawCurIdx = useTour ? Math.Clamp(data.CurIdx, 0, tourStops.Count - 1) : 0;
+        if (useTour)
+        {
+            if (tourStops[rawCurIdx].DistM >= 0 && tourStops[rawCurIdx].DistM <= 40)
+                _reachedStopIdx = rawCurIdx;
+        }
+        else _reachedStopIdx = -1;
+
+        bool leftCurStop = useTour && rawCurIdx + 1 < tourStops.Count && (
+            (_reachedStopIdx == rawCurIdx && tourStops[rawCurIdx].DistM > 45) ||
+            (atronStops.Count > 0 && string.Equals(atronStops[0].Name, tourStops[rawCurIdx + 1].Name, StringComparison.OrdinalIgnoreCase)));
+        int curIdx = leftCurStop ? (rawCurIdx + 1) : rawCurIdx;
 
         string lineText = !string.IsNullOrEmpty(data.Line) ? data.Line : "--";
         string startStop = useTour ? tourStops[0].Name : (atronStops.Count > 0 ? atronStops[0].Name : "");
@@ -1127,7 +1157,7 @@ public class MainForm : Form
             SaveStopHistoryEntry($"{cur.Idx}|{cur.Name}", cur.Name, !string.IsNullOrEmpty(cur.Dep) ? cur.Dep : cur.Arr, cur.DistM, 35, offsetStr);
             _lastTourIdx = curIdx;
         }
-        else _lastTourIdx = -1;
+        else _lastTourIdx = -1; _reachedStopIdx = -1;
 
         if (!string.IsNullOrEmpty(offsetStr)) _lastValidOffset = offsetStr;
 
@@ -1140,7 +1170,7 @@ public class MainForm : Form
             {
                 if (_stopHistory.Count > 0 && !_bonPrintedForTour && _lastObsPayload?.Bon != null) SetBonVisible(true);
                 _stopHistory.Clear();
-                _lastTourIdx = -1;
+                _lastTourIdx = -1; _reachedStopIdx = -1;
                 _bonPrintedForTour = false;
             }
             _lastTourSig = tSig;
@@ -1153,7 +1183,7 @@ public class MainForm : Form
                 SetBonVisible(true);
             }
             _stopHistory.Clear();
-            _lastTourIdx = -1;
+            _lastTourIdx = -1; _reachedStopIdx = -1;
             _bonPrintedForTour = false;
             _lastTourSig = "";
         }
@@ -1166,8 +1196,14 @@ public class MainForm : Form
         int ticketQueue = data.Stats?.TicketQueue ?? 0;
         bool stopReq = data.Stats?.StopReq ?? false;
         bool isFinished = data.Stats?.Finished ?? false;
+        bool wheelReq = data.Stats?.WheelReq ?? false;
+        int leftBehind = data.Stats?.LeftBehind ?? 0;
+        if (_tourStartAcc < 0 && data.InWorld && data.Stats != null) { _tourStartAcc = data.Stats.Accidents; _tourStartProp = data.Stats.PropDamages; _tourStartBrk = data.Stats.Brakes; _tourStartSpd = data.Stats.Speedings; }
+        int dSpd = data.Stats != null ? Math.Max(0, data.Stats.Speedings - Math.Max(0, _tourStartSpd)) : 0;
+        int dInc = data.Stats != null ? Math.Max(0, data.Stats.Accidents - Math.Max(0, _tourStartAcc)) + Math.Max(0, data.Stats.PropDamages - Math.Max(0, _tourStartProp)) + Math.Max(0, data.Stats.Brakes - Math.Max(0, _tourStartBrk)) : 0;
 
         _lblStopBadge.Visible = stopReq;
+        _lblWheelBadge.Visible = wheelReq;
         _lblQueueBadge.Visible = ticketQueue > 0 && _cfg.ShowTickets;
         if (ticketQueue > 0) _lblQueueBadge.Text = T($"KASSE: {ticketQueue}", $"CASH: {ticketQueue}");
 
@@ -1192,10 +1228,10 @@ public class MainForm : Form
         string lateTxt = worstLateSec < 0 ? FormatSeconds(worstLateSec, false) : "-0:00";
 
         string bonCat = cntHist == 0 ? "bereit"
-            : (punctualPct >= 90 && worstLateSec > -120) ? "top"
+            : (punctualPct >= 90 && worstLateSec > -120 && dInc == 0 && dSpd == 0 && leftBehind == 0) ? "top"
             : (worstEarlySec > 120 && worstEarlySec > Math.Abs(worstLateSec)) ? "zu_frueh"
             : (worstLateSec <= -300) ? "sehr_spaet"
-            : (punctualPct >= 70) ? "solide" : "abenteuer";
+            : (dInc >= 3 || dSpd >= 3) ? "abenteuer" : ((punctualPct >= 70) ? "solide" : "abenteuer");
         if (bonCat != _currentBonCat && !_bonVisible)
         {
             _currentBonCat = bonCat;
@@ -1232,7 +1268,7 @@ public class MainForm : Form
                 {
                     Name = s.Name, ArrTime = aT, DepTime = dT, ArrOff = arrOff, DepOff = depOff,
                     DistM = s.DistM, Pax = s.Pax, Tickets = s.Tickets, Out = s.Out,
-                    PauseMin = pauseMin, IsPast = isPast, IsCurrent = isCur
+                    PauseMin = pauseMin, IsPast = isPast, IsCurrent = isCur, Ev = s.Ev ?? ""
                 });
             }
         }
@@ -1254,7 +1290,7 @@ public class MainForm : Form
             Line = lineText, StartStop = renderRows.Count > 0 ? renderRows[0].Name : "-",
             EndStop = !string.IsNullOrEmpty(endStop) ? endStop : "-", Clock = _lblClock.Text,
             Stops = cntHist, Boarded = boarded, Alighted = alighted, Onboard = onboard,
-            MaxOnboard = maxOnboard, Tickets = tickets, Early = earlyTxt, Late = lateTxt,
+            MaxOnboard = maxOnboard, Tickets = tickets, LeftBehind = leftBehind, Speedings = dSpd, Incidents = dInc, Early = earlyTxt, Late = lateTxt,
             PunctualPct = punctualPct, WorstEarlyStop = worstEarlyStop, WorstEarlyTxt = earlyTxt,
             WorstLateStop = worstLateStop, WorstLateTxt = lateTxt, Rating = _currentBonRating
         };
@@ -1265,7 +1301,7 @@ public class MainForm : Form
             InWorld = data.InWorld, Lang = _isEn ? "en" : "de", Clock = _lblClock.Text, BusInfo = _lblBusInfo.Text,
             BusModel = _busModelName, Line = lineText, StartStop = liveBon.StartStop,
             EndStop = endStop, RouteTitle = routeTitle, Summary = _lblSumValues.Text,
-            Stats = new ObsStats { Stops = cntHist, Early = earlyTxt, Late = lateTxt, CurrentOff = curOffTxt, Onboard = onboard, Boarded = boarded, Alighted = alighted, MaxOnboard = maxOnboard, Tickets = tickets, TicketQueue = ticketQueue, StopReq = stopReq, Punctual = punctualPct },
+            Stats = new ObsStats { Stops = cntHist, Early = earlyTxt, Late = lateTxt, CurrentOff = curOffTxt, Onboard = onboard, Boarded = boarded, Alighted = alighted, MaxOnboard = maxOnboard, Tickets = tickets, LeftBehind = leftBehind, Speedings = dSpd, Incidents = dInc, TicketQueue = ticketQueue, StopReq = stopReq, WheelReq = wheelReq, Punctual = punctualPct },
             Bon = bonToUse,
             Scroll = new ObsScroll { Manual = _manualScroll, Row = _manualScrollRow },
             Theme = new ObsTheme { Brand = theme.Brand, Logo = logoUrl, Accent = theme.Accent, AccentText = theme.Text, HeaderBg = theme.HeaderBg, HeaderText = theme.HeaderText, CardBg = theme.CardBg, PanelBg = theme.PanelBg, ObsOpacity = _cfg.ObsOpacity },
@@ -1293,6 +1329,9 @@ public class MainForm : Form
             $"AUSGESTIEGEN:  {bonToUse.Alighted,19}",
             $"MAX. IM BUS:   {bonToUse.MaxOnboard,19}",
             $"TICKETS VERK.: {bonToUse.Tickets,19}",
+            $"STEHENGELASSEN:{bonToUse.LeftBehind,19}",
+            $"BLITZER:       {bonToUse.Speedings,19}",
+            $"VORFÄLLE:      {bonToUse.Incidents,19}",
             "----------------------------------",
             $"PÜNKTLICH:     {bonToUse.PunctualPct,18}%",
             $"MAX. ZU FRÜH:  {bonToUse.Early,19}",
@@ -1370,11 +1409,12 @@ public class MainForm : Form
             c.LDepOff.ForeColor = r.DepOff.StartsWith("-") ? _redText : (r.DepOff.StartsWith("+") ? _yellowText : _greenText);
 
             c.LName.Text = r.Name; c.LName.Font = fnt; c.LName.ForeColor = fg;
-            c.LDist.Text = r.IsPast ? "✓" : (r.DistM >= 0 ? $"{r.DistM} m" : "");
+            c.LDist.Text = r.IsPast ? "\u2713" : (r.DistM >= 1000 ? $"{(r.DistM / 1000.0):0.0} km" : (r.DistM >= 0 ? $"{r.DistM} m" : ""));
 
             var parts = new List<string>();
             if (!r.IsPast)
             {
+                if (!string.IsNullOrEmpty(r.Ev)) parts.Add(r.Ev.ToUpperInvariant());
                 if (showIn) parts.Add($"+{r.Pax}");
                 if (showTkt) parts.Add($"{r.Tickets}T");
                 if (showOut) parts.Add($"-{r.Out}");

@@ -22,16 +22,20 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Build BusStopRadar.exe
-        run: dotnet publish BusStopRadar/src/BusStopRadarApp/BusStopRadarApp.csproj -c Release -o dist/TheBus/Binaries/Win64/ue4ss/Mods/BusStopRadar/Menu
+        run: dotnet publish BusStopRadar/src/BusStopRadarApp/BusStopRadarApp.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/TheBus/Binaries/Win64/ue4ss/Mods/BusStopRadar/Menu
 
       - name: Build TheBusTwitch.exe
-        run: dotnet publish TheBusTwitch/src/TheBusTwitchApp/TheBusTwitchApp.csproj -c Release -o dist/TheBus/Binaries/Win64/ue4ss/Mods/TheBusTwitch/Menu
+        run: dotnet publish TheBusTwitch/src/TheBusTwitchApp/TheBusTwitchApp.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/TheBus/Binaries/Win64/ue4ss/Mods/TheBusTwitch/Menu
+
+      - name: Build TheBusFunk.exe
+        run: dotnet publish TheBusFunk/src/TheBusFunkApp/TheBusFunkApp.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/TheBus/Binaries/Win64/ue4ss/Mods/TheBusFunk/Menu
 
       - name: Assemble Mod Files
         shell: pwsh
         run: |
-          $radarDst = "dist/TheBus/Binaries/Win64/ue4ss/Mods/BusStopRadar"
+          $radarDst  = "dist/TheBus/Binaries/Win64/ue4ss/Mods/BusStopRadar"
           $twitchDst = "dist/TheBus/Binaries/Win64/ue4ss/Mods/TheBusTwitch"
+          $funkDst   = "dist/TheBus/Binaries/Win64/ue4ss/Mods/TheBusFunk"
 
           Copy-Item BusStopRadar/enabled.txt, BusStopRadar/README.html, BusStopRadar/Start_BusStop_Radar.bat, BusStopRadar/Freigabe_DualPC_Firewall.bat $radarDst -Force
           New-Item -ItemType Directory -Path "$radarDst/Scripts","$radarDst/Menu/logos","$radarDst/Menu/sounds" -Force | Out-Null
@@ -44,12 +48,18 @@ jobs:
           New-Item -ItemType Directory -Path "$twitchDst/Scripts" -Force | Out-Null
           Copy-Item TheBusTwitch/Scripts/main.lua "$twitchDst/Scripts" -Force
 
+          Copy-Item TheBusFunk/enabled.txt, TheBusFunk/config.json, TheBusFunk/Setup_KI_Modelle.bat, TheBusFunk/Setup_KI_Modelle.ps1 $funkDst -Force
+          if (Test-Path TheBusFunk/FUNK_UEBERSICHT.txt) { Copy-Item TheBusFunk/FUNK_UEBERSICHT.txt $funkDst -Force }
+          Get-ChildItem TheBusFunk -Filter "*.bat" | Copy-Item -Destination $funkDst -Force
+          New-Item -ItemType Directory -Path "$funkDst/Scripts" -Force | Out-Null
+          Copy-Item TheBusFunk/Scripts/main.lua "$funkDst/Scripts" -Force
+
           Get-ChildItem dist -Filter "*.pdb" -Recurse | Remove-Item -Force
-          Compress-Archive -Path dist/TheBus -DestinationPath "TheBus_Mods_Update.zip" -Force
+          Compress-Archive -Path dist/TheBus -DestinationPath "TheBus_ModPack_v2.0.0.zip" -Force
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: TheBus_Mods_Update.zip
+          files: TheBus_ModPack_v2.0.0.zip
           generate_release_notes: true

@@ -1,0 +1,191 @@
+================================================================================
+  THE BUS - BETRIEBSFUNK & LEITSTELLE (v1.3.0)
+  Komplette Übersicht: Sprachbefehle (Mic), Automatik-Funk & KI-Verkehr
+================================================================================
+
+--------------------------------------------------------------------------------
+1. DEIN EIGENES MIKROFON (PUSH-TO-TALK)
+   Taste gedrückt HALTEN -> sprechen -> Taste LOSLASSEN
+--------------------------------------------------------------------------------
+
+[A] QUITTIREN / ALLES IN ORDNUNG (kontextabhängige Antwort!)
+    Du kannst sagen:
+      - "Verstanden" / "Verstanden Leitstelle" / "Verstanden Ende"
+      - "Alles klar" / "Alles in Ordnung" / "Alles gut" / "Alles ruhig" / "Alles bestens"
+      - "Danke" / "Danke Leitstelle" / "Roger" / "Geht klar" / "Okay" / "Ja" / "Ja verstanden"
+      - "Keine Verletzten" / "Niemand verletzt" / "Alle unverletzt"
+      - "Wir fahren weiter" / "Weiterfahren"
+      - "Kein Werkstattwagen nötig" / "Alles unter Kontrolle" / "Kein Problem"
+    -> Antwort der Leitstelle:
+       * Nach Unfall / Vollbremsung: "Wunderbar, gut zu hören, dass niemand verletzt ist..."
+       * Nach Warnblinker:           "Verstanden, kein Werkstattwagen nötig..."
+       * Sonst:                      "Leitstelle verstanden, gute Fahrt weiterhin."
+
+[B] STAU / VERKEHR / VERSPÄTUNG MELDEN
+    Du kannst sagen:
+      - "Stau" / "Stehe im Stau" / "Ich stehe im Stau" / "Hier ist Stau"
+      - "Rückstau" / "Viel Verkehr" / "Es geht nicht weiter" / "Blockiert"
+      - "Melde Stau" / "Melde Verspätung" / "Verspätung"
+      - "Ampel defekt" / "Ampel kaputt" / "Baustelle" / "Falschparker" / "Haltestelle voll"
+    -> Antwort der Leitstelle:
+       Vermerkt die Verzögerung an deiner echten nächsten Haltestelle und informiert Folgekurse.
+
+[C] NOTFALL / HILFE / STÖRUNG / UNFALL / WERKSTATTWAGEN
+    Du kannst sagen:
+      - "Hilfe" / "Brauche Hilfe" / "Brauche Unterstützung"
+      - "Werkstattwagen" / "Brauche Werkstattwagen" / "Servicewagen" / "Servicewagen bitte"
+      - "Störung" / "Melde Störung" / "Technische Störung" / "Panne" / "Bus kaputt" / "Bus defekt" / "Defekt"
+      - "Unfall" / "Ich habe einen Unfall" / "Unfall melden" / "Kollision"
+      - "Notfall" / "Polizei" / "Polizei bitte" / "Rettung" / "Rettungswagen bitte"
+      - "Krankenwagen bitte" / "Verletzte" / "Jemand verletzt"
+    -> Antwort der Leitstelle:
+       * Bei Polizei/Rettung/Notfall/Verletzte: Alarmiert sofort Polizei & Rettungsdienst an deiner Haltestelle.
+       * Bei Störung/Werkstatt/Panne:           Schickt sofort den Servicewagen zu deiner aktuellen Haltestelle.
+
+[D] PAUSE / WENDEZEIT / FEIERABEND
+    Du kannst sagen:
+      - "Pause" / "Gehe in die Pause" / "Bin in der Pause"
+      - "Wendezeit" / "Gehe in die Wendezeit"
+      - "Endhaltestelle" / "Endhaltestelle erreicht" / "Angekommen"
+      - "Feierabend" / "Melde mich ab"
+    -> Antwort der Leitstelle:
+       Bestätigt deine Pause / Wendezeit an deiner aktuellen Haltestelle.
+
+[E] FUNKPROBE / EMPFANG TESTEN
+    Du kannst sagen:
+      - "Funkprobe" / "Test" / "Hörst du mich" / "Wie komme ich rein"
+      - "Leitstelle kommen" / "Empfangstest"
+    -> Antwort der Leitstelle:
+       Bestätigt klaren Empfang + deine aktive Linie.
+
+[F] FAHRPLAN / PÜNKTLICHKEIT / ANSCHLUSS ABFRAGEN
+    Du kannst sagen:
+      - "Fahrplan" / "Wie ist mein Fahrplan" / "Bin ich pünktlich"
+      - "Wie liege ich in der Zeit" / "Anschluss" / "Anschluss bitte warten" / "Zeit"
+    -> Antwort der Leitstelle:
+       Liest dir deine ECHTE aktuelle Atron-Zeitabweichung + nächste Haltestelle vor!
+
+[G] EASTER EGGS FÜRS EIGENE MIKROFON (einfach mal reinrufen!)
+      - "Kaffee" / "Ich brauch Kaffee" / "Kaffeepause" / "Ich bin müde"
+        -> Leitstelle stellt dir im Aufenthaltsraum schon mal heißen Kaffee warm!
+      - "Toilette" / "Klo" / "Ich muss mal" / "Ich muss auf Toilette"
+        -> Fahrer-WC an der Endhaltestelle wartet – sanft über die Schlaglöcher fahren!
+      - "Hunger" / "Currywurst" / "Döner" / "Pizza"
+        -> Leitstelle will eine Portion mitgebracht haben (aber erst nach der Schicht)!
+      - "Hallo Chat" / "Guten Morgen Chat" / "Hallo Stream" / "Twitch"
+        -> Leitstelle wundert sich, mit wem du redest – und grüßt dann den Chat!
+      - "Ich hab mich verfahren" / "Wo bin ich"
+        -> Leitstelle nennt dir per GPS deine aktuelle Haltestelle & Richtung!
+      - "Formel eins" / "Turbo" / "Bleifuß" / "Schneller fahren"
+        -> "Wir fahren hier Linienbus und keine Formel 1 – denk an die Oma auf Platz 4!"
+      - "Ich will nach Hause" / "Wo ist mein Feierabend"
+        -> Motivation der Leitstelle: erst noch sauber zu Ende fahren, dann Sofa!
+      - "Aliens" / "Mayday" / "Geheimcode"
+        -> "Bitte etwas weniger Energy-Drinks im Cockpit!"
+
+
+--------------------------------------------------------------------------------
+5. SELTENE FUNK-EASTER-EGGS & FEIERTAGE (AUTOMATISCH)
+--------------------------------------------------------------------------------
+  [A] Seltene KI-Funk Easter Eggs (~8 % Chance im normalen Funkverkehr):
+      - Entenfamilie watschelt über den Zebrastreifen vor einer echten Haltestelle
+      - Kurioses Fundstück im KI-Bus (Posaune, Klappstuhl, Gummistiefel, Plüsch-Einhorn)
+      - Allgemeine Durchsage: Frischer Kuchen vom Werkstatt-Team im Aufenthaltsraum
+
+  [B] Sportliches Tempo (>= 75 km/h, Cooldown 12 Min):
+      - Leitstelle mahnt mit Augenzwinkern wegen GPS-Tempo & Blitzern!
+
+  [C] Automatische Feiertage & Spezialtage (Ingame-Datum / Systemdatum):
+      Begrüßung beim Tour-Start + laufende Feiertags-Funksprüche der KI-Kollegen (~28 % im Funkmix):
+      - 01.01. Neujahr               (Nachtschwärmer, Glasreste & Stadtreinigung)
+      - 14.02. Valentinstag          (Pärchen & riesige Blumensträuße im Bus)
+      - 01.04. Erster April          (Aprilscherz: "Rückwärts-Fahrpflicht" + "Känguru auf Busspur"!)
+      - 01.05. Tag der Arbeit        (Feiertags-Fahrplan & Dankeschön)
+      - 03.10. Tag d. Dt. Einheit    (Feiertagsgruß)
+      - 31.10. Halloween             (Zombies & Vampire mit Ticket + Warnung vor Kindern im Dunkeln)
+      - 06.12. Nikolaus              (Schoko-Nikoläuse im Betriebshof & Nikolaus an der Haltestelle)
+      - 24.–26.12. Weihnachten       (Weihnachtsgruß, Weihnachtsmann mit Ticket, Punsch & Lebkuchen im Depot)
+      - 31.12. Silvester             (Böller-Warnungen, Party-Gäste & Guten Rutsch)
+      - Freitag der 13.              (Schwarze Katze & hängende Ampel)
+
+
+--------------------------------------------------------------------------------
+2. AUTOMATISCHE LIVE-FUNKSPRÜCHE FÜR DEINEN BUS (ECHTE SPIELDATEN)
+--------------------------------------------------------------------------------
+  1. Tour-Start Begrüßung:
+     Automatisch bei Linienstart, passend zur echten Ingame-Uhrzeit
+     (Guten Morgen / Guten Tag / Guten Abend / Ruhige Nachtschicht) + Linie & Ziel.
+
+  2. Tour beendet / Endhaltestelle erreicht:
+     Wünscht dir eine gute Wendezeit / Pause am echten Zielnamen.
+
+  3. Verspätung (ab -5 Minuten, Cooldown 7 Min):
+     Leitstelle meldet Verspätung an deiner aktuellen Haltestelle & Anschluss-Sicherung.
+
+  4. Verspätung wieder aufgeholt:
+     Warst du >= 5 Min zu spät und bist wieder im Plan (-1 bis +1 Min) -> Lob von der Leitstelle!
+
+  5. Verfrühung (ab +5 Minuten, Cooldown 6 Min):
+     Leitstelle weist dich an, an der nächsten Haltestelle abzuwarten.
+
+  6. Stau-Erkennung (Stillstand > 75 Sek. außerhalb einer Haltestelle, Cooldown 8 Min):
+     Leitstelle fragt nach, ob du vor der nächsten Haltestelle im Stau stehst.
+
+  7. Warnblinker im Stand (BP_IndicatorModule.WarningLights, Cooldown 6 Min):
+     Leitstelle fragt sofort, ob du den Werkstattwagen brauchst.
+
+  8. Vollbremsung (Extreme Brakes):
+     Leitstelle fragt sofort nach, ob bei dir und den Fahrgästen niemand verletzt ist.
+
+  9. Sachschaden / Kontakt (Property Damages):
+     Leitstelle fragt nach, ob der Bus fahrbereit ist.
+
+ 10. Unfall / Kollision (Accidents):
+     Sofortige Sicherheits-Nachfrage der Leitstelle mit Bereich/Haltestelle.
+
+ 11. Akku / Tank niedrig (BP_EnergyBusModule <= 20 % oder LowEnergyWarning):
+     Hinweis, nach dieser Runde zum Betriebshof einzurücken.
+
+ 12. Regen / Glätte (RainIntensity > 0.15):
+     Einmalige Warnung bei einsetzendem Regen (rutschige Fahrbahn).
+
+ 13. Hohes Fahrgastaufkommen an nächster Haltestelle (>= 8 Wartende, Cooldown 6 Min):
+     - An Haupt-/Knotenhaltestellen (Bahnhof, ZOB, Zentrum, Markt, Rathaus, Platz, Mitte, Schule, Klinik):
+       Meldung über Haltestellen-Kamera / Videoüberwachung (ohne unrealistische Kopfzahl).
+     - An normalen Haltestellen:
+       Meldung vom entgegenkommenden Kollegen / Gegenkurs.
+
+ 14. Voller Bus (>= 20 Fahrgäste an Bord, Cooldown 8 Min):
+     Hinweis, alle Türen freizugeben bzw. Fahrgäste durchgehen zu lassen.
+
+ 15. Echte Live-Events (BP_TheBus_GameEventManager_C & ActiveLiveEvents):
+     Erkennt aktive Map-Events (Feuerwehreinsatz, Polizeieinsatz, Baustelle, Unfall,
+     Rettungseinsatz, Blitzer) und warnt dich mit der nächstgelegenen echten Haltestelle!
+
+
+--------------------------------------------------------------------------------
+3. KI-BUS FUNKVERKEHR & SONDERDURCHSAGEN (236 MLS STIMMEN)
+   Jeder echte KI-Bus auf der Map hat seine eigene Wagennummer + feste Stimme
+--------------------------------------------------------------------------------
+  1. Rückstau vor einer Haltestelle (~3 Min Verspätung) + Leitstellen-Antwort
+  2. Extrem volle Haltestelle (~2 Min länger beim Einsteigen) + Anschluss-Info
+  3. Ampel schaltet sehr langsam + leichte Verzögerung
+  4. Ankunft & Wendezeit / Pause an einer Haltestelle
+  5. Falschparker in der Haltebucht -> Leitstelle informiert Ordnungsamt
+  6. Baustellen-Engstelle mit Gegenverkehr -> Warnung an Folgekollegen
+  7. Anschluss-Sicherung an Knotenpunkt -> Gegenzug wartet 1 Minute
+  8. Fahrerwechsel / Schichtübernahme an einer Haltestelle
+  9. Sonder-Durchsage (ca. 15 % Chance): Fahrscheinkontrolleure steigen an einer
+     echten kommenden Haltestelle DEINER Route zu!
+
+
+--------------------------------------------------------------------------------
+4. MANUELLE BUTTONS IM FENSTER
+--------------------------------------------------------------------------------
+  - Funkprobe        : Leitstelle macht Signal-Check mit deinem Wagen & Linie
+  - KI-Funk          : Löst sofort einen echten KI-Funkspruch + Antwort aus
+  - Quittieren       : KI-Fahrerstimme quittiert kurz
+  - Stau melden      : KI-Fahrerstimme meldet Stau -> Leitstelle antwortet
+  - Störung / Hilfe  : KI-Fahrerstimme meldet Störung -> Leitstelle schickt Servicewagen
+  - Pause / Wende    : KI-Fahrerstimme meldet Pause -> Leitstelle bestätigt
+================================================================================

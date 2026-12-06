@@ -7,7 +7,7 @@ namespace BusStopRadarApp;
 
 internal static class Program
 {
-    public const string AppVersion = "1.0.0";
+    public const string AppVersion = "2.0.0";
     public const string GitHubRepo = "BlackMautz/TheBus-ModPack";
 
     [STAThread]

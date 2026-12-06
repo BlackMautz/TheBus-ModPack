@@ -1,0 +1,15 @@
+﻿{
+  "volume": 85,
+  "muted": false,
+  "aiChatter": true,
+  "radioEffect": true,
+  "funMode": true,
+  "useLocalLlm": true,
+  "frequency": "Normal",
+  "mood": "Auto",
+  "leitstelleVoice": "",
+  "driverVoice": "",
+  "pttKey": 120,
+  "micPttEnabled": true,
+  "micDevice": ""
+}

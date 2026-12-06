@@ -130,6 +130,9 @@
     }
 
     .badge-queue.show { display: inline-flex; }
+    .badge-wheel { display: none; background: #0284c7; color: #fff; font-size: 10.5px; font-weight: 800; padding: 2px 6px; border-radius: 5px; }
+    .badge-wheel.show { display: inline-flex; }
+    .ev-pill { display: inline-flex; align-items: center; background: rgba(248, 113, 113, 0.18); border: 1px solid rgba(248, 113, 113, 0.45); color: #fca5a5; font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px; }
 
     .live-dot {
       width: 7px;
@@ -685,6 +688,7 @@
         <div class="live-tag"><img id="brandLogo" class="brand-logo" alt=""><span class="live-dot"></span>Fahrtverlauf</div>
         <div class="status-badges">
           <span class="badge-stop" id="badgeStop">STOP</span>
+          <span class="badge-wheel" id="badgeWheel">&#9855;</span>
           <span class="badge-queue" id="badgeQueue">KASSE: 0</span>
         </div>
         <div class="clock" id="clock">--:--:--</div>
@@ -751,6 +755,9 @@
           <div class="bon-row"><span>AUSGESTIEGEN:</span><span id="bonAlighted">0</span></div>
           <div class="bon-row"><span>MAX. IM BUS:</span><span id="bonMax">0</span></div>
           <div class="bon-row"><span>TICKETS VERK.:</span><span id="bonTickets">0</span></div>
+          <div class="bon-row"><span>STEHENGELASSEN:</span><span id="bonLeft">0</span></div>
+          <div class="bon-row"><span>BLITZER:</span><span id="bonSpd">0</span></div>
+          <div class="bon-row"><span>VORFÄLLE:</span><span id="bonInc">0</span></div>
           <div class="bon-sep"></div>
           <div class="bon-row"><span>PÜNKTLICHKEIT:</span><span id="bonPunctual">100%</span></div>
           <div class="bon-row"><span>MAX. ZU FRÜH:</span><span id="bonEarly">+0:00</span></div>
@@ -812,6 +819,9 @@
       document.getElementById('bonAlighted').textContent = String(bon.alighted ?? 0);
       document.getElementById('bonMax').textContent = String(bon.maxOnboard ?? 0);
       document.getElementById('bonTickets').textContent = String(bon.tickets ?? 0);
+      document.getElementById('bonLeft').textContent = String(bon.leftBehind ?? 0);
+      document.getElementById('bonSpd').textContent = String(bon.speedings ?? 0);
+      document.getElementById('bonInc').textContent = String(bon.incidents ?? 0);
       document.getElementById('bonPunctual').textContent = (bon.punctualPct ?? 100) + '%';
       document.getElementById('bonEarly').textContent = bon.early || '+0:00';
       document.getElementById('bonLate').textContent = bon.late || '-0:00';
@@ -940,6 +950,8 @@
 
           const stopEl = document.getElementById('badgeStop');
           stopEl.classList.toggle('show', !!d.stats.stopReq);
+          const whEl = document.getElementById('badgeWheel');
+          if (whEl) whEl.classList.toggle('show', !!d.stats.wheelReq);
           const qEl = document.getElementById('badgeQueue');
           const qCnt = Number(d.stats.ticketQueue || 0);
           const allowTkt = !d.opts || d.opts.tickets !== false;
@@ -1003,7 +1015,9 @@
             if (r.isPast) cls += ' past';
             if (!r.isPast && opts.boarding !== false && r.pax > 0) cls += ' has-pax';
 
-            const distTxt = r.isPast ? '✓' : (r.distM >= 0 ? (r.distM + ' m') : '');
+                        const distTxt = r.isPast ? '✓' : (r.distM >= 1000 ? ((r.distM / 1000).toFixed(1) + ' km') : (r.distM >= 0 ? (r.distM + ' m') : ''));
+            const evIcons = { blitzer: '📷', baustelle: '🚧', feuer: '🔥', polizei: '🚓', unfall: '⚠️', rettung: '🚑', einsatz: '⚠️' };
+            const evHtml = (!r.isPast && r.ev) ? `<span class="ev-pill">${evIcons[r.ev] || '⚠️'}</span>` : '';
             const paxHtml = (!r.isPast && opts.boarding !== false && r.pax > 0)
               ? `<span class="pax-pill">${PAX_ICON}+${r.pax}</span>`
               : '';
@@ -1023,7 +1037,7 @@
         <div class="offs"><div class="${offClass(r.arrOff)}">${esc(r.arrOff)}</div><div class="${offClass(r.depOff)}">${esc(r.depOff)}</div></div>
         <div class="name">${esc(r.name)}</div>
         <div class="meta-right">
-          ${pauseHtml}${paxHtml}${tktHtml}${outHtml}
+          ${evHtml}${pauseHtml}${paxHtml}${tktHtml}${outHtml}
           <div class="dist">${esc(distTxt)}</div>
         </div>
       </div>`;

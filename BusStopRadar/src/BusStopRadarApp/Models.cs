@@ -34,12 +34,13 @@ public class ThemePreset
     public string PanelBg { get; set; } = "#1a1c24";
 }
 
-// Input from main.lua -> ipc/stops.json
 public class StopsData
 {
     [JsonPropertyName("inWorld")] public bool InWorld { get; set; }
     [JsonPropertyName("map")] public string Map { get; set; } = "";
     [JsonPropertyName("bus")] public string Bus { get; set; } = "";
+    [JsonPropertyName("wagon")] public string Wagon { get; set; } = "";
+    [JsonPropertyName("gamePaused")] public bool GamePaused { get; set; }
     [JsonPropertyName("line")] public string Line { get; set; } = "";
     [JsonPropertyName("time")] public string Time { get; set; } = "";
     [JsonPropertyName("offset")] public string Offset { get; set; } = "";
@@ -59,6 +60,12 @@ public class LuaStats
     [JsonPropertyName("ticketQueue")] public int TicketQueue { get; set; }
     [JsonPropertyName("stopReq")] public bool StopReq { get; set; }
     [JsonPropertyName("finished")] public bool Finished { get; set; }
+    [JsonPropertyName("wheelReq")] public bool WheelReq { get; set; }
+    [JsonPropertyName("leftBehind")] public int LeftBehind { get; set; }
+    [JsonPropertyName("accidents")] public int Accidents { get; set; }
+    [JsonPropertyName("propDamages")] public int PropDamages { get; set; }
+    [JsonPropertyName("brakes")] public int Brakes { get; set; }
+    [JsonPropertyName("speedings")] public int Speedings { get; set; }
 }
 
 public class LuaTourStop
@@ -71,6 +78,7 @@ public class LuaTourStop
     [JsonPropertyName("pax")] public int Pax { get; set; }
     [JsonPropertyName("tickets")] public int Tickets { get; set; }
     [JsonPropertyName("out")] public int Out { get; set; }
+    [JsonPropertyName("ev")] public string Ev { get; set; } = "";
 }
 
 public class LuaAtronStop
@@ -90,7 +98,6 @@ public class StopHistoryEntry
     public int Sec { get; set; }
 }
 
-// Output to OBS overlay.html -> /api/stops
 public class ObsPayload
 {
     [JsonPropertyName("inWorld")] public bool InWorld { get; set; }
@@ -123,7 +130,11 @@ public class ObsStats
     [JsonPropertyName("maxOnboard")] public int MaxOnboard { get; set; }
     [JsonPropertyName("tickets")] public int Tickets { get; set; }
     [JsonPropertyName("ticketQueue")] public int TicketQueue { get; set; }
+    [JsonPropertyName("leftBehind")] public int LeftBehind { get; set; }
+    [JsonPropertyName("speedings")] public int Speedings { get; set; }
+    [JsonPropertyName("incidents")] public int Incidents { get; set; }
     [JsonPropertyName("stopReq")] public bool StopReq { get; set; }
+    [JsonPropertyName("wheelReq")] public bool WheelReq { get; set; }
     [JsonPropertyName("punctual")] public int Punctual { get; set; } = 100;
 }
 
@@ -143,6 +154,9 @@ public class BonPayload
     [JsonPropertyName("onboard")] public int Onboard { get; set; }
     [JsonPropertyName("maxOnboard")] public int MaxOnboard { get; set; }
     [JsonPropertyName("tickets")] public int Tickets { get; set; }
+    [JsonPropertyName("leftBehind")] public int LeftBehind { get; set; }
+    [JsonPropertyName("speedings")] public int Speedings { get; set; }
+    [JsonPropertyName("incidents")] public int Incidents { get; set; }
     [JsonPropertyName("early")] public string Early { get; set; } = "+0:00";
     [JsonPropertyName("late")] public string Late { get; set; } = "-0:00";
     [JsonPropertyName("punctualPct")] public int PunctualPct { get; set; } = 100;
@@ -195,4 +209,5 @@ public class RenderRow
     [JsonPropertyName("pauseMin")] public int PauseMin { get; set; }
     [JsonPropertyName("isPast")] public bool IsPast { get; set; }
     [JsonPropertyName("isCurrent")] public bool IsCurrent { get; set; }
+    [JsonPropertyName("ev")] public string Ev { get; set; } = "";
 }

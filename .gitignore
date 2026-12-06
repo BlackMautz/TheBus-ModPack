@@ -3,6 +3,14 @@
 **/ipc/
 **/Schichtbons/
 **/settings.json
+**/memory.json
+**/Menu/llm/
+**/Menu/whisper/
+**/Menu/voices/
+**/Menu/piper/
+*.gguf
+*.onnx
+*.wav
 *.log
 *.dmp
 *.pdb

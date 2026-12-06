@@ -18,6 +18,8 @@ local alightedTotal = 0
 local maxOnboard = 0
 local ticketsSold = 0
 local lastTourSig = ""
+local leftBehindBase = 0
+local wheelChar = ""
 local debugGlowEnabled = false
 local debugGlowMarkers = {} -- npcAddr -> { light, text }
 
@@ -123,6 +125,41 @@ local function dist3D(a, b)
     return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 
+local function extractWagonFromBus(bus)
+    local found = ""
+    if bus and bus:IsValid() then
+        pcall(function()
+            if bus["Use Selected Fleet"] == true and bus["Fleet Vehicle"] then
+                local fv = bus["Fleet Vehicle"]
+                local id = ""
+                pcall(function() id = fv.ID:ToString() end)
+                if id == "" then pcall(function() id = fv.iD:ToString() end) end
+                local d = id:match("(%d+)")
+                if d and #d >= 2 then found = d end
+            end
+        end)
+        if found == "" then
+            pcall(function()
+                local lp = bus["License Plate String"]
+                if lp ~= nil then
+                    local s = ""
+                    pcall(function() s = lp:ToString() end)
+                    if s == "" and type(lp) == "string" then s = lp end
+                    local d = s:match("(%d+)")
+                    if d and #d >= 2 then found = d end
+                end
+            end)
+        end
+        if found == "" then
+            pcall(function()
+                local rv = bus["RandomVehicleID"]
+                if type(rv) == "number" and rv > 0 then found = tostring(math.floor(rv)) end
+            end)
+        end
+    end
+    return found
+end
+
 local function updateBusStops()
     if not inWorld then return end
     local stops = FindAllOf("BP_BusStop_C")
@@ -157,6 +194,53 @@ local function updateBusStops()
 
     -- Assign waiting NPCs strictly belonging to MY bus (Bus to Take == myBus)
     -- and track onboard / boarded / alighted / tickets sold on MY bus
+        local evByStop = {}
+    local seenEvt = {}
+    local function addEv(obj)
+        if not obj or not obj:IsValid() then return end
+        local fn = ""
+        pcall(function() fn = obj:GetFullName() end)
+        if fn == "" or seenEvt[fn] then return end
+        seenEvt[fn] = true
+        local cls = ""
+        pcall(function() cls = obj:GetClass():GetFName():ToString() end)
+        local cl = (cls .. " " .. fn):lower()
+        if cl:find("wcdefect", 1, true) or cl:find("wlandefect", 1, true) then return end
+        local evType = "einsatz"
+        if cl:find("fire", 1, true) or cl:find("feuer", 1, true) or cl:find("brand", 1, true) then evType = "feuer"
+        elseif cl:find("radar", 1, true) or cl:find("blitzer", 1, true) or cl:find("speed", 1, true) then evType = "blitzer"
+        elseif cl:find("police", 1, true) or cl:find("polizei", 1, true) or cl:find("control", 1, true) then evType = "polizei"
+        elseif cl:find("construct", 1, true) or cl:find("baustell", 1, true) or cl:find("roadwork", 1, true) then evType = "baustelle"
+        elseif cl:find("accident", 1, true) or cl:find("crash", 1, true) or cl:find("unfall", 1, true) then evType = "unfall"
+        elseif cl:find("ambul", 1, true) or cl:find("rettung", 1, true) or cl:find("medic", 1, true) then evType = "rettung"
+        end
+        pcall(function()
+            local eloc = obj:K2_GetActorLocation()
+            if eloc then
+                local bestStop, bestD = "", 12000.0
+                for _, s in ipairs(stopEntries) do
+                    if s.loc then
+                        local d = dist3D(eloc, s.loc)
+                        if d < bestD then bestD = d; bestStop = s.name end
+                    end
+                end
+                if bestStop ~= "" and not evByStop[bestStop] then evByStop[bestStop] = evType end
+            end
+        end)
+    end
+    pcall(function()
+        local gem = FindFirstOf("BP_TheBus_GameEventManager_C")
+        if gem and gem:IsValid() and gem["Game Events"] then
+            gem["Game Events"]:ForEach(function(_, el) pcall(function() addEv(el:get()) end) end)
+        end
+    end)
+    pcall(function()
+        local gs = FindFirstOf("TMLGameState")
+        if gs and gs:IsValid() and gs["ActiveLiveEvents"] then
+            gs["ActiveLiveEvents"]:ForEach(function(_, el) pcall(function() addEv(el:get()) end) end)
+        end
+    end)
+
     local myBus = getMyBus()
     local myBusAddr = myBus and myBus:GetAddress() or nil
     local curOnboard = {}
@@ -348,7 +432,34 @@ local function updateBusStops()
     local myBusName = ""
     local myBusFull = ""
     local myLoc = nil
+        local myWagon = ""
+    local gamePaused = false
+    local wheelReq = false
+    local leftBehindTotal = 0
+    local accCount = 0
+    local propCount = 0
+    local brakeCount = 0
+    local speedCount = 0
+    pcall(function()
+        local pc = FindFirstOf("PlayerController")
+        if pc and pc:IsValid() then
+            gamePaused = (pc["Pause Game"] == true) or (pc["Client Game Paused"] == true)
+        end
+    end)
     if myBusAddr then
+        myWagon = extractWagonFromBus(myBus)
+        pcall(function() wheelReq = (myBus["WheelchairRequest"] == true) or (myBus["SeniorRequest"] == true) end)
+        pcall(function() local v = myBus["Accidents"]; if type(v) == "number" then accCount = math.floor(v) end end)
+        pcall(function() local v = myBus["Property Damages"]; if type(v) == "number" then propCount = math.floor(v) end end)
+        pcall(function() local v = myBus["Extreme Brakes"]; if type(v) == "number" then brakeCount = math.floor(v) end end)
+        pcall(function() local v = myBus["Radar Control Speedings"]; if type(v) == "number" then speedCount = math.floor(v) end end)
+        pcall(function()
+            local pm = myBus["BP_PassengerModule"]
+            if pm and pm:IsValid() then
+                local lb = pm["Number of People Left Behind"]
+                if type(lb) == "number" then leftBehindTotal = math.floor(lb) end
+            end
+        end)
         pcall(function() myBusName = myBus:GetClass():GetFName():ToString() end)
         pcall(function() myBusFull = myBus:GetFName():ToString() end)
         pcall(function() myLoc = myBus:K2_GetActorLocation() end)
@@ -482,10 +593,12 @@ local function updateBusStops()
                                             end
                                             if bestDist >= 0 then
                                                 sDist = bestDist
+                                            elseif sPos and myLoc then
+                                                pcall(function() sDist = math.floor(dist3D(myLoc, sPos) / 100.0 + 0.5) end)
                                             end
                                             local outCnt = alightingByStop[sName] or 0
                                             table.insert(tourStops, string.format(
-                                                '{"idx":%d,"name":"%s","arr":"%s","dep":"%s","distM":%d,"pax":%d,"tickets":%d,"out":%d}',
+                                                '{"idx":%d,"name":"%s","arr":"%s","dep":"%s","distM":%d,"pax":%d,"tickets":%d,"out":%d,"ev":"%s"}',
                                                 idx - 1,
                                                 escapeJson(sName),
                                                 escapeJson(sArr),
@@ -493,7 +606,8 @@ local function updateBusStops()
                                                 sDist,
                                                 matchedPax,
                                                 matchedTickets,
-                                                outCnt
+                                                outCnt,
+                                                escapeJson(evByStop[sName] or "")
                                             ))
                                         end
                                     end
@@ -614,6 +728,7 @@ local function updateBusStops()
             alightedTotal = 0
             maxOnboard = onboardCount
             ticketsSold = 0
+            leftBehindBase = leftBehindTotal
             ticketedSet = {}
             everBoardedSet = {}
             for k, _ in pairs(curOnboard) do everBoardedSet[k] = true end
@@ -624,6 +739,7 @@ local function updateBusStops()
         alightedTotal = 0
         maxOnboard = 0
         ticketsSold = 0
+            leftBehindBase = leftBehindTotal
         ticketedSet = {}
         everBoardedSet = {}
         lastTourSig = ""
@@ -656,9 +772,11 @@ local function updateBusStops()
     local f = io.open(stopsFile, "w")
     if f then
         f:write(string.format(
-            '{"inWorld":true,"map":"%s","bus":"%s","line":"%s","time":"%s","offset":"%s","curIdx":%d,"stats":{"onboard":%d,"boarded":%d,"alighted":%d,"maxOnboard":%d,"tickets":%d,"ticketQueue":%d,"stopReq":%s,"finished":%s},"tourStops":[%s],"atronStops":[%s],"stops":[%s]}',
+            '{"inWorld":true,"map":"%s","bus":"%s","wagon":"%s","gamePaused":%s,"line":"%s","time":"%s","offset":"%s","curIdx":%d,"stats":{"onboard":%d,"boarded":%d,"alighted":%d,"maxOnboard":%d,"tickets":%d,"ticketQueue":%d,"stopReq":%s,"finished":%s,"wheelReq":%s,"leftBehind":%d,"accidents":%d,"propDamages":%d,"brakes":%d,"speedings":%d},"tourStops":[%s],"atronStops":[%s],"stops":[%s]}',
             escapeJson(mapName),
             escapeJson(myBusName),
+            escapeJson(myWagon),
+            tostring(gamePaused),
             escapeJson(finalLine),
             escapeJson(atronTime),
             escapeJson(atronOffset),
@@ -671,6 +789,12 @@ local function updateBusStops()
             ticketQueue,
             tostring(stopRequested),
             tostring(tourFinished),
+            tostring(wheelReq),
+            math.max(0, leftBehindTotal - leftBehindBase),
+            accCount,
+            propCount,
+            brakeCount,
+            speedCount,
             table.concat(tourStops, ","),
             table.concat(atronStops, ","),
             table.concat(items, ",")
@@ -688,13 +812,18 @@ end)
 local lastUpdErr = ""
 local inRadarTick = false
 LoopAsync(350, function()
-    if inWorld and not inRadarTick then
+    if not inRadarTick then
         inRadarTick = true
         ExecuteInGameThread(function()
-            local ok, err = pcall(updateBusStops)
+            if not inWorld then
+                if getMyBus() ~= nil then inWorld = true end
+            end
+            if inWorld then
+                local ok, err = pcall(updateBusStops)
             if not ok and tostring(err) ~= lastUpdErr then
                 lastUpdErr = tostring(err)
                 print("[BusStopRadar] updateBusStops ERR: " .. lastUpdErr .. "\n")
+            end
             end
             inRadarTick = false
         end)
