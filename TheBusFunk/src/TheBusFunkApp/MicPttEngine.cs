@@ -97,7 +97,9 @@ public sealed class MicPttEngine : IDisposable
         _waveCallback = OnWaveInCallback;
         _whisperDir = Path.Combine(menuDir, "whisper");
         _whisperExe = Path.Combine(_whisperDir, "whisper-cli.exe");
-        _whisperModel = Path.Combine(_whisperDir, "ggml-base.bin");
+        string smQ = Path.Combine(_whisperDir, "ggml-small-q5_1.bin");
+        string smF = Path.Combine(_whisperDir, "ggml-small.bin");
+        _whisperModel = File.Exists(smQ) ? smQ : (File.Exists(smF) ? smF : Path.Combine(_whisperDir, "ggml-base.bin"));
         _recWavPath = Path.Combine(_whisperDir, "ptt_rec.wav");
 
         RefreshDevices();
@@ -242,6 +244,7 @@ public sealed class MicPttEngine : IDisposable
             _recording = false;
         }
 
+        System.Threading.Thread.Sleep(140);
         PlayPttClick(false, volumePct);
         CleanupWaveIn();
 
@@ -288,12 +291,31 @@ public sealed class MicPttEngine : IDisposable
     {
         try
         {
-            // 16kHz 16-bit Mono WAV schreiben
+                        // Audio normalisieren (hilft enorm bei leiserem Mischpult!) + 120ms Stille davor/danach
+            int sampCount = pcm.Length / 2;
+            short maxAbs = 1;
+            for (int i = 0; i < sampCount; i++)
+            {
+                short s = BitConverter.ToInt16(pcm, i * 2);
+                short a = s == short.MinValue ? short.MaxValue : Math.Abs(s);
+                if (a > maxAbs) maxAbs = a;
+            }
+            byte[] normPcm = new byte[pcm.Length];
+            float gain = maxAbs > 300 ? Math.Clamp(25000f / maxAbs, 1.0f, 5.5f) : 1.0f;
+            for (int i = 0; i < sampCount; i++)
+            {
+                short s = BitConverter.ToInt16(pcm, i * 2);
+                int scaled = Math.Clamp((int)MathF.Round(s * gain), -32767, 32767);
+                Buffer.BlockCopy(BitConverter.GetBytes((short)scaled), 0, normPcm, i * 2, 2);
+            }
+            byte[] pad = new byte[3840]; // 120ms Stille bei 16kHz 16-bit
+            int totalBytes = pad.Length + normPcm.Length + pad.Length;
+
             using (var fs = new FileStream(_recWavPath, FileMode.Create, FileAccess.Write, FileShare.Read))
             using (var bw = new BinaryWriter(fs))
             {
                 bw.Write(Encoding.ASCII.GetBytes("RIFF"));
-                bw.Write(36 + pcm.Length);
+                bw.Write(36 + totalBytes);
                 bw.Write(Encoding.ASCII.GetBytes("WAVE"));
                 bw.Write(Encoding.ASCII.GetBytes("fmt "));
                 bw.Write(16);
@@ -304,8 +326,10 @@ public sealed class MicPttEngine : IDisposable
                 bw.Write((short)2);
                 bw.Write((short)16);
                 bw.Write(Encoding.ASCII.GetBytes("data"));
-                bw.Write(pcm.Length);
-                bw.Write(pcm);
+                bw.Write(totalBytes);
+                bw.Write(pad);
+                bw.Write(normPcm);
+                bw.Write(pad);
             }
 
             string outPrefix = Path.Combine(_whisperDir, "ptt_out");
@@ -317,7 +341,7 @@ public sealed class MicPttEngine : IDisposable
             var psi = new ProcessStartInfo
             {
                 FileName = _whisperExe,
-                Arguments = $"-m \"{_whisperModel}\" -l de -t 4 --no-timestamps -otxt -of \"{outPrefix}\" --prompt \"{prompt}\" -f \"{_recWavPath}\"",
+                Arguments = $"-m \"{_whisperModel}\" -l de -t 4 -bs 5 --no-timestamps -otxt -of \"{outPrefix}\" --prompt \"{prompt}\" -f \"{_recWavPath}\"",
                 WorkingDirectory = _whisperDir,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,

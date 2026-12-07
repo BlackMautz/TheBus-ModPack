@@ -493,7 +493,7 @@ public sealed class LocalLlmEngine : IDisposable
 
     public async Task<(string firstLine, string secondLine, bool leitstelleStarts, bool replyIsColleague)?> GenerateAiDialogueAsync(
         string map, string sw1, string sw2, string line, string stop,
-        int hour, bool isRaining, bool funMode, DispatcherMood mood, string customTopic = null, int month = 6)
+        int hour, bool isRaining, bool funMode, DispatcherMood mood, string customTopic = null, int month = 6, string extraDest = null, string ingameTime = null, string altLine = null, string altDest = null)
     {
         if (!IsReady) return null;
 
@@ -520,6 +520,50 @@ public sealed class LocalLlmEngine : IDisposable
         string stopDamage = Pick("eine kaputte Verglasung am Haltestellen-Häuschen (Gebäudeschaden, kein Bus-Schaden)", "eine defekte Lampe am Haltestellen-Schild (kein Bus-Schaden)", "ein umgekipptes Haltestellenschild (kein Bus-Schaden)", "eine ausgefallene Abfahrtsanzeige am Haltestellen-Häuschen (Gebäudeschaden, kein Bus-Schaden)");
         string delayMins = Pick("zwei", "drei", "vier", "fünf");
         string groupType = isSchoolHours ? Pick("eine Schulklasse", "eine Wandergruppe", "eine Ausflugsgruppe") : Pick("eine Wandergruppe", "eine Ausflugsgruppe", "ein Sportverein", "eine Reisegruppe");
+
+                        // === MODUS E: TRAEGERDRUECKER / OFFENES MIKRO (~4 %) ===
+        if (string.IsNullOrWhiteSpace(customTopic) && Random.Shared.Next(100) < 4)
+        {
+            string sysOpenLs =
+                $"Du bist Disponent in der ÖPNV-Leitstelle von {map}.\n" +
+                $"Jemand blockiert gerade versehentlich die Sendetaste (offenes Mikrofon). Rufe leicht genervt in die Runde bzw. an Wagen {sw1}, er soll das Mikro loslassen. Beende mit \"Kommen.\".\n\n" +
+                "Beispiel:\n" +
+                "\"Wer drückt denn da dauernd die Taste?! Bitte mal das Mikrofon loslassen auf dem Kanal! Kommen.\"";
+            string fOpen = await ChatAsync(sysOpenLs, "Jemand drückt versehentlich die Funktaste und blockiert den Kanal.", 130, 0.55, isPriority: false);
+            if (!string.IsNullOrWhiteSpace(fOpen) && fOpen.Length >= 10)
+            {
+                string sysOpenDrv =
+                    $"Du bist Stadtbus-Fahrer von Wagen {sw1}.\n" +
+                    "Du bist versehentlich mit dem Ärmel auf die Sendetaste gekommen. Entschuldige dich kurz und verlegen in einem Satz. Beende mit \"Ende.\".\n\n" +
+                    "Beispiel:\n" +
+                    $"\"Oh sorry Leitstelle, hier {sw1} – bin mit dem Ärmel auf die Taste gekommen, war keine Absicht. Ende.\"";
+                string sOpen = await ChatAsync(sysOpenDrv, $"Leitstelle meckert: \"{fOpen}\"", 130, 0.55, isPriority: false);
+                if (!string.IsNullOrWhiteSpace(sOpen) && sOpen.Length >= 8)
+                    return (fOpen, sOpen, true, false);
+            }
+        }
+
+        // === MODUS D: FUNKLOCH / ABGEHACKTER FUNK (~7 %) ===
+        if (string.IsNullOrWhiteSpace(customTopic) && Random.Shared.Next(100) < 7)
+        {
+            string sysDeadLs =
+                $"Du bist Disponent in der ÖPNV-Leitstelle von {map}.\n" +
+                $"Wagen {sw1} (Linie {line}) kam gerade total abgehackt rein. Bitte ihn kurz, locker und leicht genervt per Du um Wiederholung von Standort und Grund. Beende mit \"Kommen.\".\n\n" +
+                "Beispiel:\n" +
+                $"\"Wagen {sw1}, du bist im Funkloch total abgehackt reingekommen – wiederhol bitte nochmal, wo du stehst und was los ist! Kommen.\"";
+            string fLine = await ChatAsync(sysDeadLs, $"Wagen {sw1} auf Linie {line} war bei {cleanStop} kaum zu verstehen.", 150, 0.55, isPriority: false);
+            if (!string.IsNullOrWhiteSpace(fLine) && fLine.Length >= 12)
+            {
+                string sysDeadDrv =
+                    $"Du bist Stadtbus-Fahrer (Linie {line}) von Wagen {sw1}.\n" +
+                    $"Antworte aus dem Funkloch bei {cleanStop} leicht genervt wegen des schlechten Empfangs und melde kurz einen echten Grund (z. B. {blocker}, Ampel oder Rückstau). Beende mit \"Ende.\".\n\n" +
+                    "Beispiel:\n" +
+                    $"\"Ja sorry, hier draußen ist mieser Empfang! Ich stehe bei {cleanStop} hinter einem Falschparker fest, etwa 4 Minuten Verzug. Ende.\"";
+                string sLine = await ChatAsync(sysDeadDrv, $"Leitstelle funkt: \"{fLine}\"", 150, 0.55, isPriority: false);
+                if (!string.IsNullOrWhiteSpace(sLine) && sLine.Length >= 8)
+                    return (fLine, sLine, true, false);
+            }
+        }
 
         // === MODUS C: LEITSTELLE RUFT ZUERST (~32 %) ===
         if (string.IsNullOrWhiteSpace(customTopic) && Random.Shared.Next(100) < 32)
@@ -689,10 +733,21 @@ public sealed class LocalLlmEngine : IDisposable
         string fact = "";
         if (!colleagueReplies && string.IsNullOrWhiteSpace(customTopic))
         {
+            string vDest = (!string.IsNullOrWhiteSpace(extraDest) && !extraDest.Equals(cleanStop, StringComparison.OrdinalIgnoreCase)) ? extraDest : cleanStop;
+            string aLine = !string.IsNullOrWhiteSpace(altLine) ? altLine : line;
+            string aDest = !string.IsNullOrWhiteSpace(altDest) ? altDest : vDest;
+            string depTxt = "";
+            var tm = Regex.Match(ingameTime ?? "", @"^(\d{1,2}):(\d{2})");
+            if (tm.Success && int.TryParse(tm.Groups[1].Value, out int th) && int.TryParse(tm.Groups[2].Value, out int tmin))
+            {
+                int tot = (th * 60 + tmin + Random.Shared.Next(10, 22)) % 1440;
+                depTxt = $" um {tot / 60:00}:{tot % 60:00} Uhr";
+            }
+
             if (sitLow.Contains("noch nicht da") && sitLow.Contains("ablöser"))
                 fact = "Antwort-Inhalt: Warte bitte kurz fünf Minuten, dein Ablöser steckt noch im Verkehr.";
             else if (sitLow.Contains("ablöser") && sitLow.Contains("fragt"))
-                fact = Pick("Antwort-Inhalt: Dein Ablöser hat sich an der Haltestelle schon angemeldet.", "Antwort-Inhalt: Dein Ablöser hängt im Verkehr und kommt 5 Minuten später, warte bitte kurz.");
+                fact = Pick("Antwort-Inhalt: Dein Ablöser hat sich an der Haltestelle schon angemeldet.", "Antwort-Inhalt: Dein Ablöser hängt im Verkehr und kommt fünf Minuten später, warte bitte kurz.");
             else if (sitLow.Contains("ladesäule"))
                 fact = Pick("Antwort-Inhalt: Ladesäule zwei auf dem Betriebshof ist frei.", "Antwort-Inhalt: Säule eins ist belegt, nimm bitte Platz drei.");
             else if (sitLow.Contains("stellplatz"))
@@ -700,7 +755,16 @@ public sealed class LocalLlmEngine : IDisposable
             else if (sitLow.Contains("werkstatt-termin"))
                 fact = "Antwort-Inhalt: Ja, dein Werkstatt-Termin nach der Schicht steht noch im Plan.";
             else if (sitLow.Contains("kurs") && sitLow.Contains("fragt"))
-                fact = Pick("Antwort-Inhalt: Nach der Pause fährst du planmäßig auf derselben Linie weiter.", "Antwort-Inhalt: Nach der Pause übernimmst du noch eine kurze Verstärker-Runde.");
+                fact = Pick(
+                    $"Antwort-Inhalt: Nach der Pause übernimmst du{depTxt} die reguläre Tour auf Linie {aLine} Richtung {aDest}.",
+                    $"Antwort-Inhalt: Nach der Pause fährst du{depTxt} planmäßig auf Linie {line} Richtung {vDest} weiter.",
+                    "Antwort-Inhalt: Nach der Pause hast du heute Schluss – kannst danach direkt auf den Betriebshof einrücken.");
+            else if (sitLow.Contains("verstärker"))
+                fact = Pick(
+                    $"Antwort-Inhalt: Ja super, auf der Linie {aLine} Richtung {aDest} fehlt gerade ein Fahrer – übernimm{depTxt} bitte diese reguläre Tour!",
+                    $"Antwort-Inhalt: Ja gerne, fahr{depTxt} noch eine Runde auf Linie {line} Richtung {vDest}.",
+                    "Antwort-Inhalt: Nein danke, alle Kurse sind besetzt und es gibt heute keine Überstunden – rück nach der Runde einfach planmäßig ein.",
+                    "Antwort-Inhalt: Danke fürs Angebot, aber wir sind komplett abgedeckt – mach nach deiner Runde pünktlich Feierabend.");
             else if (sitLow.Contains("warten") && !sitLow.Contains("ablöser"))
                 fact = Pick("Antwort-Inhalt: Die Bahn hat drei Minuten Verspätung, warte bitte kurz.", "Antwort-Inhalt: Der Anschluss ist schon durch, du kannst pünktlich abfahren.");
         }
@@ -715,21 +779,27 @@ public sealed class LocalLlmEngine : IDisposable
             else if (sitLow.Contains("klemmt") || sitLow.Contains("werkstattwagen") || sitLow.Contains("tauschbus") || sitLow.Contains("ausgefallen") || sitLow.Contains("bus-heizung") || sitLow.Contains("klimaanlage"))
                 replyHint = " Entscheide direkt per Du: Weiterfahren bis zum Endpunkt oder du schickst einen Ersatzwagen.";
             else if (sitLow.Contains("verstärker"))
-                replyHint = " Antworte direkt per Du: Alles klar, danke für das Angebot – melde dich nach der Runde einfach nochmal kurz (nicht selbst zurückfragen!).";
+                replyHint = " Antworte direkt per Du exakt mit dem vorgegebenen Antwort-Inhalt (konkrete Linie/Ziel/Uhrzeit nennen bzw. freundlich ablehnen, nicht selbst zurückfragen!).";
             else if (sitLow.Contains("einrückt") || sitLow.Contains("feierabend"))
                 replyHint = " Sag direkt per Du: Alles klar, komm gut rein auf den Hof und schönen Feierabend!";
             else if (sitLow.Contains("liegen lassen") || sitLow.Contains("abgibt"))
                 replyHint = " Sag direkt per Du: Danke, gib das einfach nach der Schicht auf dem Hof ab.";
             else if (sitLow.Contains("stau") || sitLow.Contains("berufsverkehr") || sitLow.Contains("blockiert") || sitLow.Contains("bahnübergang") || sitLow.Contains("ampel"))
-                replyHint = " Sag direkt per Du: Alles klar, danke für die Info, bleib ruhig und komm gut durch (keine Unterstützung oder Kollegen schicken!).";
+                replyHint = Pick(
+                    " Reagiere kurz und trocken (z. B. 'Steht im System, schau wie du vorbeikommst').",
+                    " Seufze kurz genervt über die Verkehrslage heute und wünsch ruhige Weiterfahrt.",
+                    " Gib kurz zurück, dass die Folgekurse schon Bescheid wissen.");
             else if (!string.IsNullOrEmpty(fact))
                 replyHint = " Antworte direkt und natürlich mit dem vorgegebenen Inhalt per Du.";
             else if (sitLow.Contains("unwohl") || sitLow.Contains("rettungswagen") || sitLow.Contains("streitende") || sitLow.Contains("sicherheitsdienst"))
                 replyHint = " Sag direkt per Du: Verstanden, Hilfe ist schon unterwegs zu dir.";
             else if (sitLow.Contains("rutschig") || sitLow.Contains("glätte") || sitLow.Contains("laub"))
-                replyHint = " Sag direkt per Du: Danke für die Warnung, fahr vorsichtig.";
+                replyHint = " Bedanke dich knapp für die Warnung und sag ihm, er soll vorsichtig um die Kurven fahren.";
             else
-                replyHint = " Sag direkt per Du: Alles klar, danke und gute Weiterfahrt.";
+                replyHint = Pick(
+                    " Bestätige ganz knapp und betrieblich (z. B. 'Ist vermerkt', 'Steht im System', 'Gebongt').",
+                    " Reagiere locker mit einem kurzen kollegialen Kommentar dazu.",
+                    " Sag kurz, dass du es für die nächsten Kurse mit aufnimmst.");
 
             if (mood == DispatcherMood.Gereizt && !isEmergency)
                 replyHint += " Kurz und knapp bleiben.";
@@ -750,12 +820,13 @@ public sealed class LocalLlmEngine : IDisposable
 
         string sysRep =
             $"Du bist {rolleText} (immer locker per Du, niemals Sie!).\n" +
-            "Sprich immer in der Einzahl (ich/mir/du/dir, nicht wir/uns/euch). Antworte direkt mit dem Kernpunkt ohne steife Einleitungsfloskeln.\n" +
-            $"Antworte in einem kurzen, sauberen deutschen Satz und schreibe kein 'Kommen' vor 'Ende'.{replyHint} Schreibe Zahlen als Ziffern (z. B. 1000, 15, 30) und beende mit \"Ende.\".\n\n" +
-            "Beispiele:\n" +
-            $" - Meldung: \"Alles klar {sw1}, danke dir für die Info und gute Weiterfahrt. Ende.\"\n" +
+            "Sprich immer in der Einzahl (ich/mir/du/dir, nicht wir/uns/euch). Antworte direkt und abwechslungsreich ohne steife Einleitungsfloskeln.\n" +
+            $"Antworte in einem kurzen, sauberen deutschen Satz und schreibe kein 'Kommen' vor 'Ende'.{replyHint} Beende mit \"Ende.\".\n\n" +
+            "Beispiele (Stil variieren!):\n" +
+            $" - Betrieblich: \"Vermerkt {sw1}, steht jetzt im System. Ende.\"\n" +
+            $" - Menschlich: \"Oh Mann {sw1}, schon wieder Ärger dort? Komm sicher durch. Ende.\"\n" +
             $" - Frage: \"Ja {sw1}, dein Ablöser steht schon an der Haltestelle bereit. Ende.\"\n" +
-            $" - Kollege: \"Alles klar {sw1}, danke für die Warnung, ich passe dort auf. Ende.\"";
+            $" - Kollege: \"Gebongt {sw1}, gut zu wissen – halt die Augen offen. Ende.\"";
         string userRep = string.IsNullOrEmpty(fact)
             ? $"Wagen {sw1} funkt: \"{drv}\""
             : $"Wagen {sw1} funkt: \"{drv}\"\n{fact}";
@@ -786,10 +857,15 @@ public sealed class LocalLlmEngine : IDisposable
         };
 
         string sys = asColleague
-            ? $"Du bist Stadtbus-Fahrer (Linienbus) von Wagen {colleagueWagonSpoken} und fährst gerade an deinem Kollegen in Wagen {myWagonSpoken} vorbei.\n" +
-              "Sprich ihn kurz und kumpelhaft per Du an (1 kurzer, sauberer deutscher Satz). Schreibe Zahlen als Ziffern (z. B. 1000, 15, 30) und beende mit \"Ende.\".\n\n" +
-              "Beispiel:\n" +
-              "Hey 1000, hier ist 1701 – gute Fahrt und ruhige Schicht noch! Ende."
+            ? (eventSituation.Contains("vorbei")
+                ? $"Du bist Stadtbus-Fahrer (Linie {line}) von Wagen {colleagueWagonSpoken} und fährst gerade an deinem Kollegen in Wagen {myWagonSpoken} vorbei.\n" +
+                  "Sprich ihn kurz und kumpelhaft per Du an (1 kurzer, sauberer deutscher Satz). Beende mit \"Ende.\".\n\n" +
+                  "Beispiel:\n" +
+                  "Hey 1000, hier ist 1701 – gute Fahrt und ruhige Schicht noch! Ende."
+                : $"Du bist Stadtbus-Fahrer (Linie {line}) von Wagen {colleagueWagonSpoken} und funkst direkt deinen Kollegen in Wagen {myWagonSpoken} an.\n" +
+                  "Sprich ihn kurz, locker und direkt per Du an (1 kurzer, sauberer deutscher Satz). Bei einer Frage mit \"Kommen.\" beenden, sonst mit \"Ende.\".\n\n" +
+                  "Beispiel:\n" +
+                  "Hey 1000, hier ist 1605 am Bahnhof – ich hab noch zwei Umsteiger für dich, wartest du kurz? Kommen.")
             : isBroadcast
                 ? $"Du bist Disponent in der ÖPNV-Leitstelle (Linienbusse) von {map} (Stimmung: {moodTxt}).\n" +
                   "Mache eine kurze, lockere Sammel-Durchsage an alle Fahrer im Netz (keine einzelne Wagennummer nennen, 1 bis 2 saubere deutsche Sätze). Schreibe Zahlen als Ziffern (z. B. 1000, 15, 30) und beende mit \"Ende.\".\n\n" +

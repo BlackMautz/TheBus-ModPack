@@ -18,7 +18,7 @@ namespace TheBusFunkApp;
 
 internal static class Program
 {
-    public const string AppVersion = "2.0.0";
+    public const string AppVersion = "2.1.0";
     public const string GitHubRepo = "BlackMautz/TheBus-ModPack";
 
     [STAThread]
@@ -140,6 +140,8 @@ public class FunkConfig
     [JsonPropertyName("leitstelleVoice")] public string LeitstelleVoice { get; set; } = "";
     [JsonPropertyName("driverVoice")] public string DriverVoice { get; set; } = "";
     [JsonPropertyName("pttKey")] public int PttKey { get; set; } = (int)Keys.F9;
+    [JsonPropertyName("quickYesKey")] public int QuickYesKey { get; set; } = 0;
+    [JsonPropertyName("quickNoKey")] public int QuickNoKey { get; set; } = 0;
     [JsonPropertyName("micPttEnabled")] public bool MicPttEnabled { get; set; } = true;
         [JsonPropertyName("micDevice")] public string MicDevice { get; set; } = "";
     [JsonPropertyName("preset")] public string Preset { get; set; } = "Mittel";
@@ -195,13 +197,14 @@ public class MainForm : Form
     private ComboBox _cmbFreq, _cmbLsVoice, _cmbDrvVoice, _cmbMicDevice, _cmbPreset;
     private Label _lblStrictSummary;
     private NumericUpDown _numLsSpeaker, _numDrvSpeaker;
-    private Button _btnPttKey;
+    private Button _btnPttKey, _btnYesKey, _btnNoKey;
     private int _stressScore = Random.Shared.Next(10, 65);
     private DateTime _nextMoodShift = DateTime.UtcNow.AddMinutes(Random.Shared.Next(4, 10));
 
-    private bool _capturingKey;
-    private bool _pttHeld;
+    private int _captureTarget; // 0=keins, 1=PTT, 2=Ja, 3=Nein
+    private bool _pttHeld, _yesHeld, _noHeld;
     private DateTime _pttPressTime = DateTime.MinValue;
+    private DateTime _lastQuickReplyUtc = DateTime.MinValue;
     private string _lastPromptContext = "general";
     private string _lastLeitstelleReason = "";
     private DateTime _lastPromptTime = DateTime.MinValue;
@@ -217,6 +220,10 @@ public class MainForm : Form
     private bool _hasStartedFirstTour = false;
     private string _tourStartStop = "";
     private DateTime _tourStartedUtc = DateTime.MinValue;
+    private bool _leftStartStop = false;
+    private string _lastActiveStop = "";
+    private string _lastEndStop = "";
+    private int _inactiveTourSec = 0;
     private int _tourStartAccidents, _tourStartPropDamages, _tourStartBrakes, _tourStartSpeeding, _tourStartCurbs;
     private bool _announcedFinished;
     private bool _wasLate;
@@ -242,6 +249,10 @@ public class MainForm : Form
     private DateTime _lastFlashCall = DateTime.MinValue;
     private DateTime _lastPassGreeting = DateTime.MinValue;
     private DateTime _lastInspectorCall = DateTime.MinValue;
+    private DateTime _lastLostFoundAsk = DateTime.MinValue;
+    private DateTime _lastMeetCall = DateTime.MinValue;
+    private bool _hadPassengersThisTour = false;
+    private int _lastShiftBand = -1;
     private sealed class WagonShiftInfo
     {
         public string Line = "";
@@ -333,7 +344,14 @@ public class MainForm : Form
     private bool _loggedInitialState = false;
     private int _lastLoggedPlanCount = -1;
     private int _lineStopPoolMapCount = 0;
-    private readonly Queue<string> _recentAiStops = new();
+        private readonly Queue<string> _recentAiStops = new();
+    private string _netIncidentWagon = "";
+    private string _netIncidentLine = "";
+    private string _netIncidentStop = "";
+    private string _netIncidentDesc = "";
+    private DateTime _netIncidentUntil = DateTime.MinValue;
+    private bool _netIncidentFollowupDone = false;
+    private bool _netIncidentPlayerWarned = false;
     private DateTime _driverPauseUntilUtc = DateTime.MinValue;
     private int _pauseEndIngameMins = -1;
     private int _pauseDriveTicks;
@@ -462,6 +480,7 @@ public class MainForm : Form
 
     private static string FormatKeyName(int vk) => vk switch
     {
+        <= 0 => "Aus",
         0x05 => "Maus 4",
         0x06 => "Maus 5",
         0x04 => "Maus Mitte",
@@ -577,7 +596,7 @@ public class MainForm : Form
     private void OnPttPoll()
     {
         UpdateLoadingBar();
-        if (_capturingKey)
+        if (_captureTarget > 0)
         {
             // Erfasst jede Tastaturtaste oder Maus-Seitentaste (XButton1/2, Middle)
             int[] extraMouse = { 0x04, 0x05, 0x06 };
@@ -595,6 +614,11 @@ public class MainForm : Form
                 if ((GetAsyncKeyState(vk) & 0x8000) != 0)
                 {
                     if (vk == (int)Keys.Escape) { CancelKeyCapture(); return; }
+                    if (_captureTarget is 2 or 3 && (vk == (int)Keys.Delete || vk == (int)Keys.Back))
+                    {
+                        FinishKeyCapture(0);
+                        return;
+                    }
                     FinishKeyCapture(vk);
                     return;
                 }
@@ -602,67 +626,154 @@ public class MainForm : Form
             return;
         }
 
-        if (_cfg.PttKey <= 0) return;
-        bool down = (GetAsyncKeyState(_cfg.PttKey) & 0x8000) != 0;
-
-        if (down && !_pttHeld)
+        if (_cfg.PttKey > 0)
         {
-            _pttHeld = true;
-            _pttPressTime = DateTime.UtcNow;
-            if (_cfg.MicPttEnabled)
+            bool down = (GetAsyncKeyState(_cfg.PttKey) & 0x8000) != 0;
+
+            if (down && !_pttHeld)
             {
-                if (_mic.IsAvailable)
+                _pttHeld = true;
+                _pttPressTime = DateTime.UtcNow;
+                if (_cfg.MicPttEnabled)
                 {
-                    _lblPttStatus.Text = "🔴 SENDE – SPRICH!";
-                    _lblPttStatus.ForeColor = _red;
-                    _mic.StartPtt(_cfg.Volume);
+                    if (_mic.IsAvailable)
+                    {
+                        _lblPttStatus.Text = "🔴 SENDE – SPRICH!";
+                        _lblPttStatus.ForeColor = _red;
+                        _mic.StartPtt(_cfg.Volume);
+                    }
+                    else
+                    {
+                        LogLine("SYSTEM", $"Mikrofon nicht bereit: {_mic.StatusMessage}", _red);
+                    }
                 }
                 else
                 {
-                    LogLine("SYSTEM", $"Mikrofon nicht bereit: {_mic.StatusMessage}", _red);
+                    TriggerDriverAck();
                 }
             }
-            else
+            else if (!down && _pttHeld)
             {
-                TriggerDriverAck();
+                _pttHeld = false;
+                if (_cfg.MicPttEnabled && _mic.IsAvailable)
+                {
+                    _lblPttStatus.Text = "Verarbeite...";
+                    _lblPttStatus.ForeColor = _amber;
+                    _mic.StopPtt(_cfg.Volume);
+                }
             }
         }
-        else if (!down && _pttHeld)
+
+        if (_cfg.QuickYesKey > 0)
         {
-            _pttHeld = false;
-            if (_cfg.MicPttEnabled && _mic.IsAvailable)
-            {
-                _lblPttStatus.Text = "Verarbeite...";
-                _lblPttStatus.ForeColor = _amber;
-                _mic.StopPtt(_cfg.Volume);
-            }
+            bool yDown = (GetAsyncKeyState(_cfg.QuickYesKey) & 0x8000) != 0;
+            if (yDown && !_yesHeld) { _yesHeld = true; TriggerQuickReply(true); }
+            else if (!yDown && _yesHeld) _yesHeld = false;
         }
+        else _yesHeld = false;
+
+        if (_cfg.QuickNoKey > 0)
+        {
+            bool nDown = (GetAsyncKeyState(_cfg.QuickNoKey) & 0x8000) != 0;
+            if (nDown && !_noHeld) { _noHeld = true; TriggerQuickReply(false); }
+            else if (!nDown && _noHeld) _noHeld = false;
+        }
+        else _noHeld = false;
     }
 
     private void FinishKeyCapture(int vk)
     {
-        _capturingKey = false;
-        _cfg.PttKey = vk;
+        int target = _captureTarget;
+        _captureTarget = 0;
+        if (target == 1) { _cfg.PttKey = vk; _pttHeld = true; }
+        else if (target == 2) { _cfg.QuickYesKey = vk; _yesHeld = true; }
+        else if (target == 3) { _cfg.QuickNoKey = vk; _noHeld = true; }
         SaveConfig();
         UpdatePttButtonText();
-        _lblPttStatus.Text = "Gespeichert!";
+        _lblPttStatus.Text = vk == 0 ? "Deaktiviert" : "Gespeichert!";
         _lblPttStatus.ForeColor = _green;
-        // Verhindern, dass das Loslassen direkt PTT auslöst
-        _pttHeld = true;
     }
 
     private void CancelKeyCapture()
     {
-        _capturingKey = false;
+        _captureTarget = 0;
         UpdatePttButtonText();
+        _lblPttStatus.Text = _mic.IsAvailable ? "Bereit (halten)" : "Kein Mic";
+        _lblPttStatus.ForeColor = _muted;
     }
 
     private void UpdatePttButtonText()
     {
-        if (_btnPttKey == null) return;
-        _btnPttKey.Text = _capturingKey ? "Drücke Taste..." : $"Taste: {FormatKeyName(_cfg.PttKey)}";
-        _btnPttKey.BackColor = _capturingKey ? _amber : Color.FromArgb(45, 53, 72);
-        _btnPttKey.ForeColor = _capturingKey ? Color.Black : _text;
+        if (_btnPttKey != null)
+        {
+            _btnPttKey.Text = _captureTarget == 1 ? "Drücke Taste..." : $"Taste: {FormatKeyName(_cfg.PttKey)}";
+            _btnPttKey.BackColor = _captureTarget == 1 ? _amber : Color.FromArgb(45, 53, 72);
+            _btnPttKey.ForeColor = _captureTarget == 1 ? Color.Black : _text;
+        }
+        if (_btnYesKey != null)
+        {
+            _btnYesKey.Text = _captureTarget == 2 ? "Drücke Taste..." : $"✓ Ja: {FormatKeyName(_cfg.QuickYesKey)}";
+            _btnYesKey.BackColor = _captureTarget == 2 ? _amber : Color.FromArgb(22, 78, 55);
+            _btnYesKey.ForeColor = _captureTarget == 2 ? Color.Black : _text;
+        }
+        if (_btnNoKey != null)
+        {
+            _btnNoKey.Text = _captureTarget == 3 ? "Drücke Taste..." : $"✗ Nein: {FormatKeyName(_cfg.QuickNoKey)}";
+            _btnNoKey.BackColor = _captureTarget == 3 ? _amber : Color.FromArgb(95, 33, 38);
+            _btnNoKey.ForeColor = _captureTarget == 3 ? Color.Black : _text;
+        }
+    }
+
+    private void TriggerQuickReply(bool confirm)
+    {
+        if ((DateTime.UtcNow - _lastQuickReplyUtc).TotalSeconds < 1.5) return;
+        _lastQuickReplyUtc = DateTime.UtcNow;
+
+        string sw = MyWagon;
+        bool recentPrompt = (DateTime.UtcNow - _lastPromptTime).TotalSeconds <= 120;
+        bool recentColleague = !string.IsNullOrEmpty(_lastColleagueWagon) && (DateTime.UtcNow - _lastColleagueTime).TotalSeconds <= 90;
+        string spoken;
+
+        if (recentColleague)
+        {
+            spoken = confirm
+                ? $"Ja {_lastColleagueWagon}, hier {sw} – geht klar, ich warte kurz beziehungsweise alles bestens, gute Fahrt!"
+                : $"Sorry {_lastColleagueWagon}, hier {sw} – klappt bei mir leider nicht, muss direkt weiterfahren!";
+        }
+        else if (recentPrompt && _lastPromptContext == "lostfound")
+        {
+            spoken = confirm
+                ? $"Wagen {sw} an Leitstelle, ja ich habe die Fundsache hinten gefunden und nehme sie mit zum Betriebshof."
+                : $"Wagen {sw} an Leitstelle, negativ – ich habe hinten nachgeschaut, hier liegt leider nichts mehr.";
+        }
+        else if (recentPrompt && _lastPromptContext is "fullbus" or "leftbehind")
+        {
+            spoken = confirm
+                ? $"Wagen {sw} an Leitstelle, ja bitte schickt mir einen Verstärker, der Bus ist komplett voll!"
+                : $"Wagen {sw} an Leitstelle, nein danke, kein Verstärker nötig – das passt noch, ich schaffe das.";
+        }
+        else if (recentPrompt && _lastPromptContext is "accident" or "hazard" or "brake")
+        {
+            spoken = confirm
+                ? $"Wagen {sw} an Leitstelle, ja alles okay bei mir, der Bus ist fahrbereit und ich brauche keine Hilfe."
+                : $"Wagen {sw} an Leitstelle, negativ – ich brauche hier bitte Hilfe und Unterstützung!";
+        }
+        else if (recentPrompt && _lastPromptContext is "delay" or "stau")
+        {
+            spoken = confirm
+                ? $"Wagen {sw} an Leitstelle, verstanden – es geht langsam weiter, ich melde mich."
+                : $"Wagen {sw} an Leitstelle, negativ – hier geht gerade gar nichts voran, es dauert noch länger.";
+        }
+        else
+        {
+            spoken = confirm
+                ? $"Wagen {sw} an Leitstelle, verstanden – geht klar, alles in Ordnung."
+                : $"Wagen {sw} an Leitstelle, negativ – das geht bei mir leider nicht.";
+        }
+
+        Speak($"WAGEN {sw} ({(confirm ? "JA" : "NEIN")})", spoken, FunkVoiceRole.EigenerFahrer, _green, 1.0);
+        FunkDebugLog.Write("QUICK_KEY", $"confirm={confirm} ctx={_lastPromptContext} col={_lastColleagueWagon} spoken=\"{spoken}\"");
+        HandleMicTranscript(spoken, fromQuickKey: true);
     }
 
     private void SetPromptContext(string ctx)
@@ -671,30 +782,35 @@ public class MainForm : Form
         _lastPromptTime = DateTime.UtcNow;
     }
 
-    private void HandleMicTranscript(string spoken)
+    private void HandleMicTranscript(string spoken) => HandleMicTranscript(spoken, false);
+
+    private void HandleMicTranscript(string spoken, bool fromQuickKey)
     {
-        _lblPttStatus.Text = _mic.IsAvailable ? "Bereit (halten)" : "Kein Mic";
-        _lblPttStatus.ForeColor = _muted;
-
-        double heldSec = (DateTime.UtcNow - _pttPressTime).TotalSeconds;
-        if (string.IsNullOrWhiteSpace(spoken))
+        if (!fromQuickKey)
         {
-            if (heldSec < 0.6)
-            {
-                LogLine("SYSTEM", $"Taste {FormatKeyName(_cfg.PttKey)} bitte beim Sprechen gedrückt halten!", _muted);
-            }
-            else
-            {
-                LogLine($"WAGEN {MyWagon} (MIC)", "(nichts verstanden – Mikrofon aktiv?)", _muted);
-                Speak($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
-                    $"Wagen {MyWagon}, du warst gerade nicht zu verstehen – bitte noch einmal wiederholen, kommen.",
-                    FunkVoiceRole.Leitstelle, _amber, 1.0);
-            }
-            return;
-        }
+            _lblPttStatus.Text = _mic.IsAvailable ? "Bereit (halten)" : "Kein Mic";
+            _lblPttStatus.ForeColor = _muted;
 
-        LogLine($"WAGEN {MyWagon} (MIC)", $"\"{spoken}\"", _green);
-        FunkDebugLog.Write("MIC", $"held={heldSec:0.1}s spoken=\"{spoken}\"");
+            double heldSec = (DateTime.UtcNow - _pttPressTime).TotalSeconds;
+            if (string.IsNullOrWhiteSpace(spoken))
+            {
+                if (heldSec < 0.6)
+                {
+                    LogLine("SYSTEM", $"Taste {FormatKeyName(_cfg.PttKey)} bitte beim Sprechen gedrückt halten!", _muted);
+                }
+                else
+                {
+                    LogLine($"WAGEN {MyWagon} (MIC)", "(nichts verstanden – Mikrofon aktiv?)", _muted);
+                    Speak($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
+                        $"Wagen {MyWagon}, du warst gerade nicht zu verstehen – bitte noch einmal wiederholen, kommen.",
+                        FunkVoiceRole.Leitstelle, _amber, 1.0);
+                }
+                return;
+            }
+
+            LogLine($"WAGEN {MyWagon} (MIC)", $"\"{spoken}\"", _green);
+            FunkDebugLog.Write("MIC", $"held={heldSec:0.1}s spoken=\"{spoken}\"");
+        }
 
                 spoken = Regex.Replace(spoken, @"\bverkehrs?\s+und\s+fall\b", "Verkehrsunfall", RegexOptions.IgnoreCase);
         spoken = Regex.Replace(spoken, @"\bun\s+fall\b", "Unfall", RegexOptions.IgnoreCase);
@@ -728,20 +844,38 @@ public class MainForm : Form
             _lastLateCall = DateTime.UtcNow.AddMinutes(8);
         }
 
-        // 0. Direktes Zurückgrüßen an den gerade vorbeigefahrenen Kollegen (ohne dass die Leitstelle dazwischenfunkt!)
+        // 0. Direkte Antwort an den gerade funkenden Kollegen (Vorbeifahrt oder Anschluss) – ausser "Leitstelle/Zentrale" wurde gesagt!
         if (!string.IsNullOrEmpty(_lastColleagueWagon) && (DateTime.UtcNow - _lastColleagueTime).TotalSeconds <= 90 &&
-            (low.Contains("gleichfalls") || low.Contains("ebenso") || low.Contains("dir auch") || low.Contains("gute fahrt")
-             || low.Contains("moin") || low.Contains("hallo") || low.Contains("servus") || low.Contains("danke") || low.Contains("grüße")))
+            !low.Contains("leitstelle") && !low.Contains("zentrale"))
         {
             string cw = _lastColleagueWagon;
+            var cRole = _lastColleagueRole;
+            int cSeed = _lastColleagueSeed;
+            _lastColleagueTime = DateTime.UtcNow;
+            if (_cfg.UseLocalLlm && _llm.IsReady)
+            {
+                string mapSnap = MapTitle, lineSnap = MyLine, stopSnap = cur;
+                string timeSnap = string.IsNullOrWhiteSpace(_lastState.Time) ? DateTime.Now.ToString("HH:mm") : _lastState.Time;
+                string myW = MyWagon;
+                var moodSnap = GetCurrentMood();
+                System.Threading.Tasks.Task.Run(async () =>
+                {
+                    string colRep = await _llm.GenerateEventCallAsync(
+                        mapSnap, myW, lineSnap, stopSnap, timeSnap, moodSnap, _cfg.FunMode,
+                        $"Dein Busfahrer-Kollege (Wagen {myW}) antwortet dir gerade direkt über Funk: \"{spoken}\". Antworte ihm locker und passend in 1 kurzen Satz.",
+                        asColleague: true, colleagueWagonSpoken: cw, isPriority: true);
+                    BeginInvoke(() =>
+                    {
+                        string outTxt = !string.IsNullOrWhiteSpace(colRep) ? colRep : Pick(
+                            $"Alles klar {myW}, hier {cw} – geht klar, gute Fahrt dir!",
+                            $"Verstanden {myW}, bis nachher auf der Strecke, Ende.");
+                        Speak($"WAGEN {cw} (KOLLEGE)", outTxt, cRole, _cyan, 1.0, cSeed, 120, wagonId: cw);
+                    });
+                });
+                return;
+            }
             _lastColleagueWagon = "";
-            string reply = Pick(
-                $"Jo, danke dir, Wagen {sw}! Wir sehen uns nachher am Betriebshof, mach's gut! Ende.",
-                $"Alles klar Kollege, halt die Stoßstange sauber! Bis später, Ende.",
-                $"Danke dir auch, Wagen {sw}! Bleib knitterfrei auf der {MyLine}, Ende.",
-                $"Super, man hört sich! Schöne Restschicht noch, Ende."
-            );
-            Speak($"WAGEN {cw} (KOLLEGE)", reply, _lastColleagueRole, _cyan, 1.0, _lastColleagueSeed, 120, wagonId: cw);
+            Speak($"WAGEN {cw} (KOLLEGE)", $"Alles klar {sw}, danke dir – gute Weiterfahrt, Ende.", cRole, _cyan, 1.0, cSeed, 120, wagonId: cw);
             return;
         }
 
@@ -1041,6 +1175,8 @@ public class MainForm : Form
                 if (!string.IsNullOrWhiteSpace(c.LeitstelleVoice)) _cfg.LeitstelleVoice = c.LeitstelleVoice;
                 if (!string.IsNullOrWhiteSpace(c.DriverVoice)) _cfg.DriverVoice = c.DriverVoice;
                 if (c.PttKey > 0) _cfg.PttKey = c.PttKey;
+                _cfg.QuickYesKey = Math.Max(0, c.QuickYesKey);
+                _cfg.QuickNoKey = Math.Max(0, c.QuickNoKey);
                 _cfg.MicPttEnabled = c.MicPttEnabled;
                                 if (!string.IsNullOrWhiteSpace(c.MicDevice)) _cfg.MicDevice = c.MicDevice;
                 if (!string.IsNullOrWhiteSpace(c.Preset)) _cfg.Preset = c.Preset;
@@ -1147,7 +1283,7 @@ public class MainForm : Form
     private void InitUI()
     {
         Text = $"The Bus - Betriebsfunk & Leitstelle  v{Program.AppVersion}";
-        Size = new Size(490, 756);
+        Size = new Size(490, 790);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = _bg;
         ForeColor = _text;
@@ -1209,7 +1345,7 @@ public class MainForm : Form
         _lblUpdate.BringToFront();
 
         // Controls card
-        var pnlCtrl = new Panel { Location = new Point(14, 78), Size = new Size(446, 350), BackColor = _card };
+        var pnlCtrl = new Panel { Location = new Point(14, 78), Size = new Size(446, 384), BackColor = _card };
         Controls.Add(pnlCtrl);
 
         _chkMute = new CheckBox { Text = "Stumm", Font = _fSmall, ForeColor = _text, Location = new Point(12, 11), AutoSize = true };
@@ -1304,7 +1440,7 @@ public class MainForm : Form
         _btnPttKey.Height = 24;
         _btnPttKey.Click += (_, _) =>
         {
-            _capturingKey = true;
+            _captureTarget = 1;
             UpdatePttButtonText();
             _lblPttStatus.Text = "Taste drücken (ESC)";
             _lblPttStatus.ForeColor = _amber;
@@ -1345,34 +1481,58 @@ public class MainForm : Form
         };
         pnlCtrl.Controls.Add(_cmbMicDevice);
 
+        // Schnell-Antwort Hotkeys (frei anlernbar, Entf = Aus)
+        pnlCtrl.Controls.Add(new Label { Text = "Schnell-Antwort:", Font = _fSmall, ForeColor = _muted, Location = new Point(12, 202), Size = new Size(108, 18) });
+        _btnYesKey = MakeBtn("✓ Ja: Aus", 126, 198, 150, Color.FromArgb(22, 78, 55), _text);
+        _btnYesKey.Height = 24;
+        _btnYesKey.Click += (_, _) =>
+        {
+            _captureTarget = 2;
+            UpdatePttButtonText();
+            _lblPttStatus.Text = "Taste / Entf=Aus";
+            _lblPttStatus.ForeColor = _amber;
+        };
+        pnlCtrl.Controls.Add(_btnYesKey);
+
+        _btnNoKey = MakeBtn("✗ Nein: Aus", 282, 198, 152, Color.FromArgb(95, 33, 38), _text);
+        _btnNoKey.Height = 24;
+        _btnNoKey.Click += (_, _) =>
+        {
+            _captureTarget = 3;
+            UpdatePttButtonText();
+            _lblPttStatus.Text = "Taste / Entf=Aus";
+            _lblPttStatus.ForeColor = _amber;
+        };
+        pnlCtrl.Controls.Add(_btnNoKey);
+
         // Action Buttons Row 1
-        var btnTestLs = MakeBtn("📻 Funkprobe", 12, 200, 138, _amber, Color.Black);
+        var btnTestLs = MakeBtn("📻 Funkprobe", 12, 234, 138, _amber, Color.Black);
         btnTestLs.Click += (_, _) => TriggerDispatchSample();
         pnlCtrl.Controls.Add(btnTestLs);
 
-        var btnTestAi = MakeBtn("🚌 KI-Funk", 156, 200, 136, Color.FromArgb(14, 165, 233), Color.White);
+        var btnTestAi = MakeBtn("🚌 KI-Funk", 156, 234, 136, Color.FromArgb(14, 165, 233), Color.White);
         btnTestAi.Click += (_, _) => TriggerAiChatter();
         pnlCtrl.Controls.Add(btnTestAi);
 
-        var btnAck = MakeBtn("✅ Quittieren", 298, 200, 136, Color.FromArgb(16, 185, 129), Color.Black);
+        var btnAck = MakeBtn("✅ Quittieren", 298, 234, 136, Color.FromArgb(16, 185, 129), Color.Black);
         btnAck.Click += (_, _) => TriggerDriverAck();
         pnlCtrl.Controls.Add(btnAck);
 
         // Action Buttons Row 2 (Driver reports -> Leitstelle replies!)
-        var btnStau = MakeBtn("🚧 Stau melden", 12, 234, 138, Color.FromArgb(55, 65, 81), _text);
+        var btnStau = MakeBtn("🚧 Stau melden", 12, 268, 138, Color.FromArgb(55, 65, 81), _text);
         btnStau.Click += (_, _) => TriggerDriverReportStau();
         pnlCtrl.Controls.Add(btnStau);
 
-        var btnHelp = MakeBtn("⚠️ Störung / Hilfe", 156, 234, 136, Color.FromArgb(185, 28, 28), Color.White);
+        var btnHelp = MakeBtn("⚠️ Störung / Hilfe", 156, 268, 136, Color.FromArgb(185, 28, 28), Color.White);
         btnHelp.Click += (_, _) => TriggerDriverReportIssue();
         pnlCtrl.Controls.Add(btnHelp);
 
-                var btnBreak = MakeBtn("Pause / Wende", 298, 234, 136, Color.FromArgb(55, 65, 81), _text);
+        var btnBreak = MakeBtn("Pause / Wende", 298, 268, 136, Color.FromArgb(55, 65, 81), _text);
         btnBreak.Click += (_, _) => TriggerDriverBreak();
         pnlCtrl.Controls.Add(btnBreak);
 
-        pnlCtrl.Controls.Add(new Label { Text = "Strenge:", Font = _fSmall, ForeColor = _muted, Location = new Point(12, 276), Size = new Size(56, 18) });
-        _cmbPreset = new ComboBox { Location = new Point(70, 272), Size = new Size(102, 24), DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = _bg, ForeColor = _text };
+        pnlCtrl.Controls.Add(new Label { Text = "Strenge:", Font = _fSmall, ForeColor = _muted, Location = new Point(12, 310), Size = new Size(56, 18) });
+        _cmbPreset = new ComboBox { Location = new Point(70, 306), Size = new Size(102, 24), DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = _bg, ForeColor = _text };
         _cmbPreset.Items.AddRange(new object[] { "Easy", "Mittel", "Hard", "Eigene" });
         _cmbPreset.SelectedIndexChanged += (_, _) =>
         {
@@ -1383,7 +1543,7 @@ public class MainForm : Form
         };
         pnlCtrl.Controls.Add(_cmbPreset);
 
-        var btnStrict = MakeBtn("Regler (%)", 180, 271, 108, Color.FromArgb(45, 53, 72), _text);
+        var btnStrict = MakeBtn("Regler (%)", 180, 305, 108, Color.FromArgb(45, 53, 72), _text);
         btnStrict.Height = 25;
         btnStrict.Click += (_, _) => ShowStrictnessDialog();
         pnlCtrl.Controls.Add(btnStrict);
@@ -1393,17 +1553,17 @@ public class MainForm : Form
             Text = "50% / 55% / 55% / 55%",
             Font = _fSmall,
             ForeColor = _cyan,
-            Location = new Point(292, 276),
+            Location = new Point(292, 310),
             Size = new Size(142, 18),
             TextAlign = ContentAlignment.MiddleRight
         };
-                pnlCtrl.Controls.Add(_lblStrictSummary);
+        pnlCtrl.Controls.Add(_lblStrictSummary);
 
-        var btnHandset = MakeBtn("Funkgerät-Ansicht", 12, 308, 152, Color.FromArgb(16, 185, 129), Color.Black);
+        var btnHandset = MakeBtn("Funkgerät-Ansicht", 12, 342, 152, Color.FromArgb(16, 185, 129), Color.Black);
         btnHandset.Click += (_, _) => OpenHandsetWindow();
         pnlCtrl.Controls.Add(btnHandset);
 
-        var btnObsCopy = MakeBtn("OBS-Link kopieren", 172, 308, 148, Color.FromArgb(56, 189, 248), Color.Black);
+        var btnObsCopy = MakeBtn("OBS-Link kopieren", 172, 342, 148, Color.FromArgb(56, 189, 248), Color.Black);
         btnObsCopy.Click += (_, _) =>
         {
             try { Clipboard.SetText($"http://127.0.0.1:{OverlayServer.Port}/"); } catch { }
@@ -1416,7 +1576,7 @@ public class MainForm : Form
             Text = $"OBS Port {OverlayServer.Port}",
             Font = _fSmall,
             ForeColor = _muted,
-            Location = new Point(326, 313),
+            Location = new Point(326, 347),
             Size = new Size(108, 18),
             TextAlign = ContentAlignment.MiddleRight
         });
@@ -1427,12 +1587,12 @@ public class MainForm : Form
             Text = "Stimmen-Engine: Bereit (Piper Neural + 236 MLS Stimmen)",
             Font = _fSmall,
             ForeColor = _muted,
-            Location = new Point(14, 436),
+            Location = new Point(14, 470),
             Size = new Size(446, 16)
         };
         Controls.Add(_lblVoices);
 
-        _pnlLoadBg = new Panel { Location = new Point(14, 454), Size = new Size(446, 4), BackColor = Color.FromArgb(28, 34, 48) };
+        _pnlLoadBg = new Panel { Location = new Point(14, 488), Size = new Size(446, 4), BackColor = Color.FromArgb(28, 34, 48) };
         _pnlLoadBar = new Panel { Location = new Point(0, 0), Size = new Size(110, 4), BackColor = _cyan, Visible = false };
         _pnlLoadBg.Controls.Add(_pnlLoadBar);
         Controls.Add(_pnlLoadBg);
@@ -1440,7 +1600,7 @@ public class MainForm : Form
         // Radio Log
         _rtbLog = new RichTextBox
         {
-            Location = new Point(14, 462),
+            Location = new Point(14, 496),
             Size = new Size(446, 242),
             BackColor = Color.FromArgb(10, 12, 17),
             ForeColor = _text,
@@ -2021,16 +2181,16 @@ public class MainForm : Form
         if (busAlerts.Count > 0)
             lines.Add("Bordsystem-Status: " + string.Join(", ", busAlerts) + ".");
 
+        if (_netIncidentUntil > DateTime.UtcNow && !string.IsNullOrWhiteSpace(_netIncidentDesc))
+            lines.Add($"Aktuelle Kollegen-Meldung im Netz: Wagen {_netIncidentWagon} ({_netIncidentLine}) bei {_netIncidentStop}: \"{_netIncidentDesc}\".");
+
         if (_tourTimeline.Count > 0)
             lines.Add("Bisheriger Verlauf dieser Tour: " + string.Join("; ", _tourTimeline) + ".");
 
         if (!string.IsNullOrWhiteSpace(_memory.LastSummary) || _memory.Notes.Count > 0)
         {
             var memParts = new List<string>();
-            if (_tourTimeline.Count > 0)
-            lines.Add("Bisheriger Verlauf dieser Tour: " + string.Join("; ", _tourTimeline) + ".");
-
-        if (!string.IsNullOrWhiteSpace(_memory.LastSummary))
+            if (!string.IsNullOrWhiteSpace(_memory.LastSummary))
                 memParts.Add("Letzte Schicht (" + _memory.TotalTours + " Touren): " + _memory.LastSummary);
             if (_memory.Notes.Count > 0)
                 memParts.Add("Gemerkte Fakten: " + string.Join("; ", _memory.Notes.TakeLast(3)));
@@ -2518,6 +2678,17 @@ public class MainForm : Form
         string aiStop = null;
         int aiDistM = -1;
 
+                // Netz-Ereignis aufgreifen (~40% Chance nach 85s, damit mehrere Busse ueber dasselbe Chaos reden!)
+        bool isNetFollowup = false;
+        if (customAiTopic == null && _netIncidentUntil > DateTime.UtcNow && !_netIncidentFollowupDone &&
+            (DateTime.UtcNow - (_netIncidentUntil - TimeSpan.FromMinutes(14))).TotalSeconds >= 85 &&
+            Random.Shared.Next(100) < 42)
+        {
+            _netIncidentFollowupDone = true;
+            isNetFollowup = true;
+            customAiTopic = $"bezieht sich direkt auf die vorherige Funkmeldung von Wagen {_netIncidentWagon} bei {_netIncidentStop} (\"{_netIncidentDesc}\") und meldet kurz, ob es dort immer noch eng ist oder sich jetzt langsam auflöst";
+        }
+
         // 1. Bevorzugt echte, freie 3D-KI-Busse (50–1200 m)
         var realBuses = (_lastState.AiBuses ?? new List<AiBusInfo>())
             .Where(b => (b.DistM < 0 || b.DistM >= 50) && !string.IsNullOrWhiteSpace(b.Wagon) && IsWagonAvailableForChatter(b.Wagon))
@@ -2630,6 +2801,7 @@ public class MainForm : Form
         }
 
         FunkDebugLog.Write("AI_PICK", $"wagon={aiWagon} dist={aiDistM}m line={aiLine} stop={aiStop} topic=\"{customAiTopic}\"");
+        if (isNetFollowup && !string.IsNullOrWhiteSpace(_netIncidentStop)) aiStop = _netIncidentStop;
         var (driverRole, aiSeed, drvRate) = GetDriverForWagon(aiWagon);
         string sw = aiWagon;
         var (colRole, aiSeed2, colRate) = GetDriverForWagon(aiWagon2);
@@ -2661,6 +2833,27 @@ public class MainForm : Form
                 }
             }
             RegisterWagonRadio(aiWagon, firstMsg + " " + secondMsg);
+
+            if (!isNetFollowup && !string.IsNullOrWhiteSpace(aiStop))
+            {
+                string driverTxt = leitstelleStarts ? secondMsg : firstMsg;
+                string lowTxt = (driverTxt ?? "").ToLowerInvariant();
+                if (lowTxt.Contains("stau") || lowTxt.Contains("falschparker") || lowTxt.Contains("blockiert") ||
+                    lowTxt.Contains("baustelle") || lowTxt.Contains("ampel") || lowTxt.Contains("rückstau") ||
+                    lowTxt.Contains("unfall") || lowTxt.Contains("sperrung") || lowTxt.Contains("umleitung") ||
+                    lowTxt.Contains("glatt") || lowTxt.Contains("rutschig") || lowTxt.Contains("polizei") ||
+                    lowTxt.Contains("feuerwehr") || lowTxt.Contains("liegengeblieben") || lowTxt.Contains("verzug"))
+                {
+                    _netIncidentWagon = aiWagon;
+                    _netIncidentLine = aiLine;
+                    _netIncidentStop = CleanStopName(aiStop);
+                    _netIncidentDesc = driverTxt.Length > 140 ? driverTxt[..140] + "…" : driverTxt;
+                    _netIncidentUntil = DateTime.UtcNow.AddMinutes(14);
+                    _netIncidentFollowupDone = false;
+                    _netIncidentPlayerWarned = false;
+                    FunkDebugLog.Write("NET_INCIDENT", $"wagon={_netIncidentWagon} line={_netIncidentLine} stop={_netIncidentStop}");
+                }
+            }
         }
 
         if (liveLlm)
@@ -2669,10 +2862,11 @@ public class MainForm : Form
             bool rainSnap = _lastState.Rain;
             bool funSnap = _cfg.FunMode;
             string topicSnap = customAiTopic;
-            string lineSnap = aiLine, stopSnap = aiStop;
+            string lineSnap = aiLine, stopSnap = aiStop, extraDestSnap = PickStopForLine(aiLine, allowPlayerVicinity: true), timeSnap = _lastState.Time ?? "";
+            string altLineSnap = PickRealPlanLine(), altDestSnap = PickStopForLine(altLineSnap, allowPlayerVicinity: true);
             System.Threading.Tasks.Task.Run(async () =>
             {
-                var gen = await _llm.GenerateAiDialogueAsync(mapSnap, aiWagon, aiWagon2, lineSnap, stopSnap, curHour, rainSnap, funSnap, mood, topicSnap, effMonth);
+                var gen = await _llm.GenerateAiDialogueAsync(mapSnap, aiWagon, aiWagon2, lineSnap, stopSnap, curHour, rainSnap, funSnap, mood, topicSnap, effMonth, extraDestSnap, timeSnap, altLineSnap, altDestSnap);
                 if (gen == null && _llm.IsPlayerPriorityActive) return;
                 BeginInvoke(() =>
                 {
@@ -2704,7 +2898,7 @@ public class MainForm : Form
         foreach (char c in s)
         {
             if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                "äöüäÖÜß .,/-()".IndexOf(c) >= 0)
+                "äöüÄÖÜß .,/-()".IndexOf(c) >= 0)
                 sb.Append(c);
         }
         return Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
@@ -2810,7 +3004,8 @@ public class MainForm : Form
         if (!string.IsNullOrWhiteSpace(st.Map) && !st.Map.Equals(_lastMapForShifts, StringComparison.OrdinalIgnoreCase))
         {
             _lastMapForShifts = st.Map;
-            _wagonShifts.Clear();
+            _hasStartedFirstTour = false; _lastShiftBand = -1; _lastTourKey = ""; _pendingTourKey = "";
+            _wagonShifts.Clear(); _netIncidentUntil = DateTime.MinValue;
             _lineStopPools.Clear();
             _audio.ResetWagonVoices();
             _spawnGraceUntil = DateTime.UtcNow.AddSeconds(6);
@@ -2829,6 +3024,7 @@ public class MainForm : Form
         if (!string.IsNullOrWhiteSpace(st.Wagon) && !st.Wagon.Equals(_lastWagonForGrace, StringComparison.OrdinalIgnoreCase))
         {
             _lastWagonForGrace = st.Wagon;
+            _hasStartedFirstTour = false; _lastShiftBand = -1; _lastTourKey = ""; _pendingTourKey = "";
             _spawnGraceUntil = DateTime.UtcNow.AddSeconds(6);
             _lastPedInjured = -1; _lastSteerings = -1; _lastSafetyBroken = -1; _lastCurbstones = -1; _lastLeftBehind = -1; _offroadSec = 0;
         }
@@ -3074,7 +3270,13 @@ public class MainForm : Form
                 FunkVoiceRole.Leitstelle, _green, lsRate);
         }
 
-        if (!st.TourActive) return;
+        if (!st.TourActive) { _inactiveTourSec++; _lastTourKey = ""; _pendingTourKey = ""; return; }
+        string curCleanForTrack = CleanStopName(st.CurStop);
+        if (!string.IsNullOrEmpty(curCleanForTrack))
+        {
+            if (!string.IsNullOrEmpty(_tourStartStop) && !curCleanForTrack.Equals(_tourStartStop, StringComparison.OrdinalIgnoreCase) && st.SpeedKmh > 5)
+                _leftStartStop = true;
+        }
 
         // 1. Tour-Start Begruessung + erste Hinweise in EINEM Spruch zusammenlegen
         string tKey = $"{st.Wagon}|{st.Line}|{st.EndStop}";
@@ -3092,16 +3294,27 @@ public class MainForm : Form
             _tourFullReportedPax = 0;
             _tourDeclinedReinforcement = false;
             _tourTimeline.Clear();
+            _hadPassengersThisTour = false;
             _pendingLeftBehindAt = DateTime.MinValue;
             _wasLate = false;
             _stoppedOutsideSec = 0;
             _lastCrowdedStop = "";
-            bool isSwitch = _hasStartedFirstTour;
+            string newStartStop = CleanStopName(st.CurStop);
+            bool sameLocation = !string.IsNullOrEmpty(newStartStop) && (
+                newStartStop.Equals(_lastActiveStop, StringComparison.OrdinalIgnoreCase) ||
+                newStartStop.Equals(CleanStopName(_lastEndStop), StringComparison.OrdinalIgnoreCase));
+            _tourFullReportedPax = 0;
+            bool isSwitch = _hasStartedFirstTour && _inactiveTourSec < 25 && (_announcedFinished || sameLocation);
+            _inactiveTourSec = 0;
+            if (!isSwitch) { _tourDeclinedReinforcement = false; _tourTimeline.Clear(); }
+            _leftStartStop = false;
             _hasStartedFirstTour = true;
             _tourStartedUtc = DateTime.UtcNow;
             _tourStartStop = CleanStopName(st.CurStop);
             _tourStartAccidents = st.Accidents; _tourStartPropDamages = st.PropertyDamages; _tourStartBrakes = st.ExtremeBrakes; _tourStartSpeeding = st.Speeding; _tourStartCurbs = st.Curbstones;
             string dest = string.IsNullOrWhiteSpace(st.EndStop) ? "Ziel" : st.EndStop;
+            _lastEndStop = dest;
+            
 
             var startExtras = new List<string>();
             var fbExtras = new List<string>();
@@ -3174,7 +3387,7 @@ public class MainForm : Form
             _lastSpeedCall = DateTime.UtcNow;
             AdjustStress(20);
             FunkDebugLog.Write("TRIGGER", $"BLITZER (100%) count={st.Speeding} kmh={st.SpeedKmh} lim={st.SpeedLimit}");
-            LogLine("AUSLÖSER", $"Blitzer ausgelÖst ({st.SpeedKmh} km/h bei {st.SpeedLimit})", _muted);
+            LogLine("AUSLÖSER", $"Blitzer ausgelöst ({st.SpeedKmh} km/h bei {st.SpeedLimit})", _muted);
             AddTourMemory("Geblitzt worden");
             string flashInfo = st.SpeedLimit > 0
                 ? $"Der Bus wurde gerade bei {st.SpeedKmh} km/h (erlaubt {st.SpeedLimit} km/h) geblitzt!"
@@ -3255,7 +3468,7 @@ public class MainForm : Form
                     $"Der Fahrer hat seine Verspätung wieder komplett aufgeholt und ist wieder pünktlich im Plan. Kurzes Lob!",
                     FunkVoiceRole.Leitstelle, _green, FunkPhrases.MoodRate(GetCurrentMood()));
             }
-            else if (offSec >= schedLimitSec && !((!string.IsNullOrEmpty(_tourStartStop) && CleanStopName(st.CurStop).Equals(_tourStartStop, StringComparison.OrdinalIgnoreCase) && st.SpeedKmh <= 8) || (DateTime.UtcNow - _tourStartedUtc).TotalSeconds < 90 && st.SpeedKmh <= 8) && (DateTime.UtcNow - _lastEarlyCall).TotalMinutes >= 6 && Random.Shared.Next(100) < Math.Max(35, _cfg.PctSchedule))
+            else if (offSec >= schedLimitSec && _leftStartStop && (DateTime.UtcNow - _lastEarlyCall).TotalMinutes >= 6 && Random.Shared.Next(100) < Math.Max(35, _cfg.PctSchedule))
             {
                 _lastEarlyCall = DateTime.UtcNow;
                 AdjustStress(15);
@@ -3404,6 +3617,95 @@ public class MainForm : Form
                 RegisterWagonRadio(nearBus.Wagon, pMsg);
             }
         }
+
+                if (!inPause && !onDepot && !_llm.IsGenerating && _netIncidentUntil > DateTime.UtcNow && !_netIncidentPlayerWarned &&
+            (DateTime.UtcNow - (_netIncidentUntil - TimeSpan.FromMinutes(14))).TotalSeconds >= 45)
+        {
+            bool onMyRoute = _netIncidentLine.Equals(MyLine, StringComparison.OrdinalIgnoreCase) ||
+                             (_lastState.RouteStops != null && _lastState.RouteStops.Any(rs => CleanStopName(rs).Equals(_netIncidentStop, StringComparison.OrdinalIgnoreCase)));
+            if (onMyRoute)
+            {
+                _netIncidentPlayerWarned = true;
+                LogLine("AUSLÖSER", $"Vorwarnung auf deiner Strecke durch Kollege {_netIncidentWagon} ({_netIncidentStop})", _muted);
+                FunkDebugLog.Write("TRIGGER", $"NetIncidentPlayerWarn wagon={_netIncidentWagon} stop={_netIncidentStop}");
+                SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
+                    $"Kurze Info an Wagen {sw}: Kollege {_netIncidentWagon} hat bei {_netIncidentStop} gerade Probleme gemeldet – stell dich dort auf leichten Verzug ein, Ende.",
+                    $"Warne Wagen {MyWagon} kurz und kollegial für seine Strecke: Kollege {_netIncidentWagon} hat gerade bei {_netIncidentStop} Folgendes gemeldet: \"{_netIncidentDesc}\".",
+                    FunkVoiceRole.Leitstelle, _amber, lsRate, stopOverride: _netIncidentStop);
+            }
+        }
+
+                if (st.Onboard >= 4) _hadPassengersThisTour = true;
+
+        // 7b. Schichtwechsel am Leitstand (06:00 Frueh / 14:00 Spaet / 22:00 Nacht)
+        var shm = Regex.Match(st.Time ?? "", @"^(\d{1,2}):\d{2}");
+        if (shm.Success && int.TryParse(shm.Groups[1].Value, out int shHour))
+        {
+            int band = (shHour >= 6 && shHour < 14) ? 1 : ((shHour >= 14 && shHour < 22) ? 2 : 0);
+            if (_lastShiftBand < 0) { if (DateTime.UtcNow >= _spawnGraceUntil.AddSeconds(2)) _lastShiftBand = band; }
+            else if (band != _lastShiftBand && !inPause && !_llm.IsGenerating)
+            {
+                _lastShiftBand = band;
+                _stressScore = Random.Shared.Next(15, 65);
+                string sName = band == 1 ? "Frühschicht" : (band == 2 ? "Spätschicht" : "Nachtschicht");
+                LogLine("AUSLÖSER", $"Schichtwechsel am Leitstand ({sName})", _muted);
+                FunkDebugLog.Write("TRIGGER", $"ShiftChange {sName}");
+                SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()} (AN ALLE)",
+                    $"Kurze Info an alle Wagen: Hier übernimmt jetzt die {sName} am Leitstand. Ruhigen Dienst euch allen, Ende.",
+                    $"Kurze Sammel-Durchsage an alle Fahrer: Gerade ist Schichtwechsel am Leitstand – ab sofort übernimmt die {sName} das Funkpult.",
+                    FunkVoiceRole.Leitstelle, _cyan, 1.0, isBroadcast: true);
+            }
+        }
+
+        // 7c. Lost & Found direkt fuer DEINEN Bus (Mitspiel-Moment per PTT!)
+        if (!inPause && !onDepot && !_llm.IsGenerating && st.TourActive && _hadPassengersThisTour &&
+            (DateTime.UtcNow - _tourStartedUtc).TotalMinutes >= 4 &&
+            (DateTime.UtcNow - _lastLostFoundAsk).TotalMinutes >= 28 && Random.Shared.Next(240) == 0)
+        {
+            _lastLostFoundAsk = DateTime.UtcNow;
+            string lostObj = Pick("einen blauen Rucksack", "einen schwarzen Regenschirm", "einen grauen Wollschal", "ein schwarzes Brillenetui", "einen Schlüsselbund mit rotem Band");
+            string whereLost = !string.IsNullOrWhiteSpace(st.CurStop) ? CleanStopName(st.CurStop) : CleanStopName(ActiveStop);
+            SetPromptContext("lostfound");
+            LogLine("AUSLÖSER", $"Fundsachen-Nachfrage für deinen Bus ({lostObj})", _muted);
+            FunkDebugLog.Write("TRIGGER", $"PlayerLostFound item={lostObj}");
+            SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
+                $"Wagen {sw}, hier hat gerade ein Fahrgast angerufen – er glaubt, er hat bei dir hinten {lostObj} liegen lassen. Schau am nächsten Halt mal kurz nach, kommen.",
+                $"Ein Fahrgast hat angerufen und vermutet, dass er vorhin bei Wagen {MyWagon} hinten im Fahrgastraum {lostObj} vergessen hat. Bitte den Fahrer kurz, am nächsten Halt nachzuschauen und Bescheid zu geben.",
+                FunkVoiceRole.Leitstelle, _amber, lsRate, stopOverride: whereLost);
+        }
+
+        // 7d. Direkter Anschluss-Kontakt an DEINER naechsten Haltestelle (echter 3D-KI-Bus auf anderer Linie!)
+        if (!inPause && !onDepot && !_llm.IsGenerating && st.TourActive && _cfg.AiChatter &&
+            !string.IsNullOrWhiteSpace(st.NextStop) && st.AiBuses != null &&
+            (DateTime.UtcNow - _lastMeetCall).TotalMinutes >= 14)
+        {
+            string nxtClean = CleanStopName(st.NextStop);
+            var meetBus = st.AiBuses.FirstOrDefault(b =>
+                b.DistM >= 60 && b.DistM <= 420 &&
+                !string.IsNullOrWhiteSpace(b.Wagon) && b.Wagon != MyWagon &&
+                !string.IsNullOrWhiteSpace(b.Line) && !b.Line.Equals(MyLine, StringComparison.OrdinalIgnoreCase) &&
+                CleanStopName(b.CurStop).Equals(nxtClean, StringComparison.OrdinalIgnoreCase) &&
+                IsWagonAvailableForChatter(b.Wagon));
+            if (meetBus != null && ((offSec != null && offSec <= -90) || st.NextStopWaiting >= 2 || Random.Shared.Next(20) == 0))
+            {
+                _lastMeetCall = DateTime.UtcNow;
+                var (mRole, mSeed, mRate) = GetDriverForWagon(meetBus.Wagon);
+                _lastColleagueWagon = meetBus.Wagon;
+                _lastColleagueSeed = mSeed;
+                _lastColleagueRole = mRole;
+                _lastColleagueTime = DateTime.UtcNow;
+                string badgeM = FormatLineBadge(meetBus.Line);
+                LogLine("AUSLÖSER", $"Anschluss-Bus {meetBus.Wagon} ({badgeM}) an {nxtClean}", _muted);
+                FunkDebugLog.Write("TRIGGER", $"MeetConnection wagon={meetBus.Wagon} line={meetBus.Line} stop={nxtClean} dist={meetBus.DistM}m");
+                string fbMeet = $"Hey {MyWagon}, hier ist {meetBus.Wagon} auf der {meetBus.Line} an {nxtClean} – habe hier noch Umsteiger für deine {MyLine}, kommst du gleich? Kommen.";
+                SpeakLiveOrFallback($"WAGEN {meetBus.Wagon} ({badgeM})", fbMeet,
+                    $"Du stehst mit Wagen {meetBus.Wagon} (Linie {meetBus.Line}) gerade an der Haltestelle {nxtClean} und hast Umsteiger für deinen Kollegen in Wagen {MyWagon} (Linie {MyLine}). Frag ihn kurz, ob er gleich da ist bzw. ob du kurz warten sollst.",
+                    mRole, _cyan, mRate, mSeed, meetBus.DistM, stopOverride: nxtClean, asColleague: true, colleagueWagonSpoken: meetBus.Wagon, wagonId: meetBus.Wagon);
+                RegisterWagonRadio(meetBus.Wagon, fbMeet);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(st.CurStop)) _lastActiveStop = CleanStopName(st.CurStop);
 
         // 8. Echter KI-Bus Hintergrund-Funk
         if (_cfg.AiChatter && DateTime.UtcNow >= _nextAiCall)

@@ -654,7 +654,11 @@ public sealed class RadioAudioEngine : IDisposable
             mono = resampled;
         }
 
-        float volScale = Math.Clamp(Volume / 100f, 0f, 1f);
+                float maxIn = 0.01f;
+        for (int i = 0; i < mono.Length; i++) { float a = MathF.Abs(mono[i]); if (a > maxIn) maxIn = a; }
+        float normGain = Math.Clamp(0.88f / maxIn, 0.8f, 3.2f);
+        for (int i = 0; i < mono.Length; i++) mono[i] *= normGain;
+        float volScale = Math.Clamp(Volume / 100f, 0f, 1f) * 2.4f;
         var rng = new Random(Environment.TickCount ^ frameCount);
 
         int quality = 0;
@@ -777,7 +781,7 @@ public sealed class RadioAudioEngine : IDisposable
                 s = Bq(s, lp1, ref z1[2], ref z2[2]);
                 s = Bq(s, lp2, ref z1[3], ref z2[3]);
                 s = Bq(s, pk,  ref z1[4], ref z2[4]);
-                s = MathF.Tanh(s * 1.15f) * 0.85f;
+                s = MathF.Tanh(s * 1.25f) * 0.92f;
                 if (quality >= 1)
                 {
                     float depth = quality == 1 ? 0.12f : 0.28f;
