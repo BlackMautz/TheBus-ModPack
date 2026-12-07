@@ -25,10 +25,11 @@ if (-not (Test-Path (Join-Path $piperDir "piper.exe"))) {
     Copy-Item -Path (Join-Path $tmpDir "piper\*") -Destination $piperDir -Recurse -Force
 }
 
-# 2. 6 saubere deutsche Piper-Stimmen
+# 2. Deutsche Piper-Stimmen (inkl. 236 MLS-Fahrerstimmen)
 $voices = @(
     @{ Name="de_DE-thorsten-high"; Path="de/de_DE/thorsten/high/de_DE-thorsten-high" },
     @{ Name="de_DE-thorsten_emotional-medium"; Path="de/de_DE/thorsten_emotional/medium/de_DE-thorsten_emotional-medium" },
+    @{ Name="de_DE-mls-medium"; Path="de/de_DE/mls/medium/de_DE-mls-medium" },
     @{ Name="de_DE-pavoque-low"; Path="de/de_DE/pavoque/low/de_DE-pavoque-low" },
     @{ Name="de_DE-karlsson-low"; Path="de/de_DE/karlsson/low/de_DE-karlsson-low" },
     @{ Name="de_DE-kerstin-low"; Path="de/de_DE/kerstin/low/de_DE-kerstin-low" },

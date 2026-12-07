@@ -38,11 +38,12 @@ public sealed record WagonVoiceAssignment(
     FunkVoiceRole Role,
     float PitchRatio,
     double RateFactor,
-    DateTime AssignedAt);
+    DateTime AssignedAt,
+    int SpeakerId = -1);
 
 public sealed class RadioAudioEngine : IDisposable
 {
-    private readonly BlockingCollection<(string text, FunkVoiceRole role, double rate, int seed, DispatcherMood mood, int distM, string wagonId, bool forceRole, int delayBeforeMs, Action onPlaybackStart, string speaker)> _queue = new();
+    private readonly BlockingCollection<(string text, FunkVoiceRole role, double rate, int seed, DispatcherMood mood, int distM, string wagonId, bool forceRole, int delayBeforeMs, Action<string> onPlaybackStart, string speaker)> _queue = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly Thread _worker;
     private readonly List<VoiceInformation> _deVoices;
@@ -249,10 +250,22 @@ public sealed class RadioAudioEngine : IDisposable
             var allDrivers = new List<(string path, FunkVoiceRole role)>();
             foreach (string mp in _cleanMaleModels) allDrivers.Add((mp, FunkVoiceRole.FahrerMann));
             foreach (string fp in _cleanFemaleModels) allDrivers.Add((fp, FunkVoiceRole.FahrerFrau));
-            if (allDrivers.Count == 0) return null;
-
             int h = 23;
             foreach (char c in key) h = (h * 31) + c;
+
+            // Wenn de_DE-mls-medium.onnx (236 echte Stimmen) vorhanden ist -> bevorzugt eine feste MLS-Stimme pro Wagen!
+            bool hasMls = !string.IsNullOrEmpty(_mlsModelPath) && _mlsNumSpeakers > 1 && File.Exists(_mlsModelPath);
+            if (hasMls && (allDrivers.Count == 0 || (prevModel == null ? (Math.Abs(h) % 100 < 85) : Random.Shared.Next(100) < 85)))
+            {
+                int spId = prevModel == null ? (Math.Abs(h * 17 + 7) % _mlsNumSpeakers) : Random.Shared.Next(_mlsNumSpeakers);
+                double mlsRate = 0.98 + ((Math.Abs(h) % 5) * 0.01);
+                var mlsCreated = new WagonVoiceAssignment(_mlsModelPath, FunkVoiceRole.FahrerMann, 1.0f, mlsRate, now, spId);
+                _wagonVoices[key] = mlsCreated;
+                return mlsCreated;
+            }
+
+            if (allDrivers.Count == 0) return null;
+
             int idx;
             if (prevModel == null)
             {
@@ -281,7 +294,7 @@ public sealed class RadioAudioEngine : IDisposable
         }
     }
 
-    public void Enqueue(string text, FunkVoiceRole role, double rate = 1.0, int seed = 0, DispatcherMood mood = DispatcherMood.Entspannt, int distM = -1, string wagonId = null, bool forceRole = false, int delayBeforeMs = 0, Action onPlaybackStart = null, string speaker = "")
+    public void Enqueue(string text, FunkVoiceRole role, double rate = 1.0, int seed = 0, DispatcherMood mood = DispatcherMood.Entspannt, int distM = -1, string wagonId = null, bool forceRole = false, int delayBeforeMs = 0, Action<string> onPlaybackStart = null, string speaker = "")
     {
         if (Muted || string.IsNullOrWhiteSpace(text)) return;
         if (_queue.Count >= 6) return;
@@ -317,6 +330,7 @@ public sealed class RadioAudioEngine : IDisposable
                     byte[] rawWav = null;
                     WagonVoiceAssignment assignedVoice = null;
                     FunkVoiceRole effRole = item.role;
+                    string usedVoice = "";
 
                     if (item.role is FunkVoiceRole.FahrerMann or FunkVoiceRole.FahrerFrau && File.Exists(_piperExe))
                     {
@@ -329,22 +343,38 @@ public sealed class RadioAudioEngine : IDisposable
                         {
                             effRole = assignedVoice.Role;
                             string mName = Path.GetFileNameWithoutExtension(assignedVoice.ModelPath).Replace("de_DE-", "");
-                            rawWav = SynthesizePiperWav(item.text, assignedVoice.ModelPath, -1, assignedVoice.RateFactor, item.mood);
-                            if (rawWav != null) LastSynthEngine = $"Piper ({mName})";
+                            usedVoice = assignedVoice.SpeakerId >= 0 ? $"MLS #{assignedVoice.SpeakerId}" : mName;
+                            string who = !string.IsNullOrWhiteSpace(item.speaker) ? item.speaker : $"Wagen {item.wagonId}";
+                            LastSynthEngine = $"Aktiv: {who} → {usedVoice}";
+                            rawWav = SynthesizePiperWav(item.text, assignedVoice.ModelPath, assignedVoice.SpeakerId, assignedVoice.RateFactor, item.mood);
                         }
                         else
                         {
                             // Explizite Rolle (z.B. RareEasterEgg) oder Fallback ohne Wagennummer
-                            var pool = item.role == FunkVoiceRole.FahrerFrau
-                                ? (_cleanFemaleModels.Count > 0 ? _cleanFemaleModels : _cleanMaleModels)
-                                : (_cleanMaleModels.Count > 0 ? _cleanMaleModels : _cleanFemaleModels);
-                            if (pool.Count > 0)
+                            bool hasMls = !string.IsNullOrEmpty(_mlsModelPath) && _mlsNumSpeakers > 1 && File.Exists(_mlsModelPath);
+                            if (hasMls && !item.forceRole)
                             {
-                                int idx = item.seed > 0 ? (Math.Abs(item.seed) % pool.Count) : Random.Shared.Next(pool.Count);
-                                string mPath = pool[idx];
-                                string mName = Path.GetFileNameWithoutExtension(mPath).Replace("de_DE-", "");
-                                rawWav = SynthesizePiperWav(item.text, mPath, -1, item.rate, item.mood);
-                                if (rawWav != null) LastSynthEngine = $"Piper ({mName})";
+                                int spId = item.seed > 0 ? (Math.Abs(item.seed) % _mlsNumSpeakers) : Random.Shared.Next(_mlsNumSpeakers);
+                                string who = !string.IsNullOrWhiteSpace(item.speaker) ? item.speaker : "Fahrer";
+                                usedVoice = $"MLS #{spId}";
+                                LastSynthEngine = $"Aktiv: {who} → {usedVoice}";
+                                rawWav = SynthesizePiperWav(item.text, _mlsModelPath, spId, item.rate, item.mood);
+                            }
+                            else
+                            {
+                                var pool = item.role == FunkVoiceRole.FahrerFrau
+                                    ? (_cleanFemaleModels.Count > 0 ? _cleanFemaleModels : _cleanMaleModels)
+                                    : (_cleanMaleModels.Count > 0 ? _cleanMaleModels : _cleanFemaleModels);
+                                if (pool.Count > 0)
+                                {
+                                    int idx = item.seed > 0 ? (Math.Abs(item.seed) % pool.Count) : Random.Shared.Next(pool.Count);
+                                    string mPath = pool[idx];
+                                    string mName = Path.GetFileNameWithoutExtension(mPath).Replace("de_DE-", "");
+                                    string who = !string.IsNullOrWhiteSpace(item.speaker) ? item.speaker : "Fahrer";
+                                    usedVoice = mName;
+                                    LastSynthEngine = $"Aktiv: {who} → {usedVoice}";
+                                    rawWav = SynthesizePiperWav(item.text, mPath, -1, item.rate, item.mood);
+                                }
                             }
                         }
                     }
@@ -380,14 +410,19 @@ public sealed class RadioAudioEngine : IDisposable
                                 }
                                 rawWav = SynthesizePiperWav(item.text, modelPath, spId, item.rate, item.mood);
                                 if (rawWav != null)
-                                    LastSynthEngine = !string.IsNullOrEmpty(emoTag)
-                                        ? $"Thorsten Emotional ({emoTag})"
-                                        : (numSp > 1 ? $"Piper #{spId} (aus {numSp})" : $"Piper ({opt?.Label ?? fileName})");
+                                {
+                                    string who = item.role == FunkVoiceRole.Leitstelle ? "Leitstelle" : "Eigener Fahrer";
+                                    usedVoice = !string.IsNullOrEmpty(emoTag)
+                                        ? $"Thorsten {emoTag}"
+                                        : (numSp > 1 ? $"MLS #{spId}" : (opt?.Label ?? fileName));
+                                    LastSynthEngine = $"Aktiv: {who} → {usedVoice}";
+                                }
                             }
                         }
                         else if (!string.IsNullOrEmpty(wantedId) && wantedId.StartsWith("win:", StringComparison.OrdinalIgnoreCase))
                         {
                             rawWav = SynthesizeWindowsWavAsync(item.text, item.role, wantedId[4..], item.rate).GetAwaiter().GetResult();
+                            usedVoice = "Windows";
                             LastSynthEngine = "Windows Fallback";
                         }
                         else
@@ -399,7 +434,7 @@ public sealed class RadioAudioEngine : IDisposable
                                     ? PickEmotionSpeaker(item.mood).speakerId
                                     : (opt.NumSpeakers > 1 ? Math.Max(0, opt.SpeakerId) : -1);
                                 rawWav = SynthesizePiperWav(item.text, opt.ModelPath, spId, item.rate, item.mood);
-                                if (rawWav != null) LastSynthEngine = $"Piper ({opt.Label})";
+                                if (rawWav != null) { usedVoice = opt.Label; LastSynthEngine = $"Piper ({opt.Label})"; }
                             }
                         }
                     }
@@ -407,6 +442,7 @@ public sealed class RadioAudioEngine : IDisposable
                     if (rawWav == null || rawWav.Length < 44)
                     {
                         rawWav = SynthesizeWindowsWavAsync(item.text, item.role, "", item.rate).GetAwaiter().GetResult();
+                        usedVoice = "Windows";
                         LastSynthEngine = "Windows Fallback";
                     }
 
@@ -425,7 +461,7 @@ public sealed class RadioAudioEngine : IDisposable
                     }
                     if (_cts.IsCancellationRequested) break;
                     FunkDebugLog.Write("TTS", $"role={effRole} wagon={item.wagonId} delay={item.delayBeforeMs}ms pitch={pitchRatio:0.00} rawBytes={rawWav.Length} dspBytes={processed.Length} piperTxt=\"{HumanizeForPiper(item.text)}\"");
-                    item.onPlaybackStart?.Invoke();
+                    item.onPlaybackStart?.Invoke(usedVoice);
                     using var ms = new MemoryStream(processed);
                     using var sp = new SoundPlayer(ms);
                     IsSpeaking = true; ActiveSpeaker = item.speaker;

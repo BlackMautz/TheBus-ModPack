@@ -18,7 +18,7 @@ namespace TheBusFunkApp;
 
 internal static class Program
 {
-    public const string AppVersion = "2.1.0";
+    public const string AppVersion = "2.1.1";
     public const string GitHubRepo = "BlackMautz/TheBus-ModPack";
 
     [STAThread]
@@ -590,6 +590,11 @@ public class MainForm : Form
         {
             long sec = _llm.GeneratingMs / 1000;
             _lblVoices.Text = $"{_audio.LastSynthEngine} | KI: Denkt... ({sec}s)";
+        }
+        else if (_lblVoices != null && !_lblVoices.Text.StartsWith(_audio.LastSynthEngine, StringComparison.Ordinal))
+        {
+            string llmTag = _cfg.UseLocalLlm ? (_llm.IsReady ? " | KI: Bereit" : " | KI: Lädt...") : "";
+            _lblVoices.Text = $"{_audio.LastSynthEngine}{llmTag}";
         }
     }
 
@@ -1774,13 +1779,18 @@ public class MainForm : Form
         return b;
     }
 
-    private void LogLine(string speaker, string msg, Color col)
+    private void LogLine(string speaker, string msg, Color col, string voiceTag = null)
     {
-        if (InvokeRequired) { BeginInvoke(() => LogLine(speaker, msg, col)); return; }
+        if (InvokeRequired) { BeginInvoke(() => LogLine(speaker, msg, col, voiceTag)); return; }
         string ts = DateTime.Now.ToString("HH:mm:ss");
         _rtbLog.SelectionStart = _rtbLog.TextLength;
         _rtbLog.SelectionColor = _muted;
         _rtbLog.AppendText($"[{ts}] ");
+        if (!string.IsNullOrWhiteSpace(voiceTag))
+        {
+            _rtbLog.SelectionColor = Color.FromArgb(148, 163, 184);
+            _rtbLog.AppendText($"({voiceTag}) ");
+        }
         _rtbLog.SelectionColor = col;
         _rtbLog.AppendText($"{speaker}: ");
         _rtbLog.SelectionColor = _text;
@@ -1802,20 +1812,17 @@ public class MainForm : Form
             ? RadioAudioEngine.NormalizeWagonId(wagonId)
             : (role is FunkVoiceRole.FahrerMann or FunkVoiceRole.FahrerFrau ? RadioAudioEngine.NormalizeWagonId(speaker) : "");
         int effDist = distM >= 0 ? distM : (_lastState.InTunnel ? 9500 : (role is FunkVoiceRole.Leitstelle or FunkVoiceRole.EigenerFahrer ? _lastState.DepotDistM : -1));
-        if (delayBeforeMs > 0)
-        {
-            _audio.Enqueue(text, role, rate, seed, GetCurrentMood(), effDist, normWagon, forceRole, delayBeforeMs, () =>
-            {
-                _overlay?.NotifyMessage(speaker, text);
-                if (!IsDisposed) BeginInvoke(() => LogLine(speaker, text, col));
-            }, speaker);
-        }
-        else
+        if (_cfg.Muted)
         {
             LogLine(speaker, text, col);
             _overlay?.NotifyMessage(speaker, text);
-            _audio.Enqueue(text, role, rate, seed, GetCurrentMood(), effDist, normWagon, forceRole, 0, null, speaker);
+            return;
         }
+        _audio.Enqueue(text, role, rate, seed, GetCurrentMood(), effDist, normWagon, forceRole, delayBeforeMs, voiceTag =>
+        {
+            _overlay?.NotifyMessage(speaker, text);
+            if (!IsDisposed) BeginInvoke(() => LogLine(speaker, text, col, voiceTag));
+        }, speaker);
     }
 
     private void SpeakLiveOrFallback(
