@@ -71,7 +71,7 @@ public sealed class ModelDownloaderForm : Form
     {
         _menuDir = menuDir;
         Text = "TheBusFunk – KI-Modelle & Stimmen einrichten";
-        Size = new Size(500, 320);
+        Size = new Size(520, 360);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -84,6 +84,7 @@ public sealed class ModelDownloaderForm : Form
         Controls.Add(new Label
         {
             Text = "📻 Erst-Einrichtung: Offline-KI & Stimmen",
+            UseMnemonic = false,
             Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
             ForeColor = Color.FromArgb(245, 158, 11),
             Location = new Point(18, 16),
@@ -94,27 +95,29 @@ public sealed class ModelDownloaderForm : Form
         {
             Text = "Folgende Offline-Komponenten fehlen noch:\n• " + string.Join("\n• ", missing) +
                    "\n\nAlles wird einmalig direkt in deinen TheBusFunk-Ordner geladen.",
+            UseMnemonic = false,
             Font = new Font("Segoe UI", 9f),
             ForeColor = Color.FromArgb(203, 213, 225),
             Location = new Point(18, 48),
-            Size = new Size(448, 96)
+            Size = new Size(468, 130)
         };
         Controls.Add(_lblInfo);
 
         _lblStep = new Label
         {
             Text = "Bereit zum Herunterladen.",
+            UseMnemonic = false,
             Font = new Font("Segoe UI", 9f, FontStyle.Bold),
             ForeColor = Color.FromArgb(56, 189, 248),
-            Location = new Point(18, 152),
-            Size = new Size(448, 20)
+            Location = new Point(18, 186),
+            Size = new Size(468, 20)
         };
         Controls.Add(_lblStep);
 
         _barFile = new ProgressBar
         {
-            Location = new Point(18, 176),
-            Size = new Size(448, 16),
+            Location = new Point(18, 210),
+            Size = new Size(468, 16),
             Minimum = 0,
             Maximum = 100
         };
@@ -123,17 +126,18 @@ public sealed class ModelDownloaderForm : Form
         _lblDetail = new Label
         {
             Text = "Gesamtfortschritt: 0 %",
+            UseMnemonic = false,
             Font = new Font("Segoe UI", 8.5f),
             ForeColor = Color.FromArgb(148, 163, 184),
-            Location = new Point(18, 198),
-            Size = new Size(448, 18)
+            Location = new Point(18, 232),
+            Size = new Size(468, 18)
         };
         Controls.Add(_lblDetail);
 
         _barTotal = new ProgressBar
         {
-            Location = new Point(18, 218),
-            Size = new Size(448, 12),
+            Location = new Point(18, 252),
+            Size = new Size(468, 12),
             Minimum = 0,
             Maximum = 100
         };
@@ -143,8 +147,8 @@ public sealed class ModelDownloaderForm : Form
         {
             Text = "⬇️ Jetzt automatisch laden",
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-            Location = new Point(18, 242),
-            Size = new Size(230, 32),
+            Location = new Point(18, 278),
+            Size = new Size(235, 32),
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(16, 185, 129),
             ForeColor = Color.Black,
@@ -158,7 +162,7 @@ public sealed class ModelDownloaderForm : Form
         {
             Text = "Später",
             Font = new Font("Segoe UI", 9f),
-            Location = new Point(356, 242),
+            Location = new Point(376, 278),
             Size = new Size(110, 32),
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(45, 53, 72),
@@ -252,8 +256,15 @@ public sealed class ModelDownloaderForm : Form
             {
                 tasks.Add(("Whisper Mikrofon-Engine", async () =>
                 {
+                    var (wUrl, wName) = await FindGitHubReleaseAssetAsync(
+                        http,
+                        "https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=10",
+                        n => n.Equals("whisper-bin-x64.zip", StringComparison.OrdinalIgnoreCase),
+                        "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+                        "whisper-bin-x64.zip",
+                        ct);
                     string zip = Path.Combine(tmpDir, "whisper.zip");
-                    await DownloadFileAsync(http, "https://github.com/ggml-org/whisper.cpp/releases/download/v1.7.5/whisper-bin-x64.zip", zip, "Whisper CLI", ct);
+                    await DownloadFileAsync(http, wUrl, zip, wName, ct);
                     string ext = Path.Combine(tmpDir, "whisper_ext");
                     if (Directory.Exists(ext)) Directory.Delete(ext, true);
                     ZipFile.ExtractToDirectory(zip, ext, true);
@@ -284,29 +295,17 @@ public sealed class ModelDownloaderForm : Form
                 tasks.Add(("llama.cpp Server (Windows x64)", async () =>
                 {
                     SetStep("Ermittle aktuelles llama.cpp Release...");
-                    string relJson = await http.GetStringAsync("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest", ct);
-                    using var doc = JsonDocument.Parse(relJson);
-                    string dlUrl = null, assetName = "llama.zip";
-                    if (doc.RootElement.TryGetProperty("assets", out var assets))
-                    {
-                        foreach (var a in assets.EnumerateArray())
-                        {
-                            string name = a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                            if (name.EndsWith("bin-win-cpu-x64.zip", StringComparison.OrdinalIgnoreCase))
-                            {
-                                assetName = name;
-                                dlUrl = a.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
-                                break;
-                            }
-                        }
-                    }
-                    if (!string.IsNullOrEmpty(dlUrl))
-                    {
-                        string zip = Path.Combine(tmpDir, "llama.zip");
-                        await DownloadFileAsync(http, dlUrl, zip, assetName, ct);
-                        ZipFile.ExtractToDirectory(zip, llmDir, true);
-                        DownloadedAnything = true;
-                    }
+                    var (lUrl, lName) = await FindGitHubReleaseAssetAsync(
+                        http,
+                        "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10",
+                        n => n.EndsWith("bin-win-cpu-x64.zip", StringComparison.OrdinalIgnoreCase),
+                        "https://github.com/ggml-org/llama.cpp/releases/download/b13041/llama-b13041-bin-win-cpu-x64.zip",
+                        "llama-b13041-bin-win-cpu-x64.zip",
+                        ct);
+                    string zip = Path.Combine(tmpDir, "llama.zip");
+                    await DownloadFileAsync(http, lUrl, zip, lName, ct);
+                    ZipFile.ExtractToDirectory(zip, llmDir, true);
+                    DownloadedAnything = true;
                 }));
             }
 
@@ -410,6 +409,34 @@ public sealed class ModelDownloaderForm : Form
             try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
             throw;
         }
+    }
+
+    private static async Task<(string Url, string Name)> FindGitHubReleaseAssetAsync(
+        HttpClient http, string apiUrl, Func<string, bool> matcher, string fallbackUrl, string fallbackName, CancellationToken ct)
+    {
+        try
+        {
+            string json = await http.GetStringAsync(apiUrl, ct);
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var rel in doc.RootElement.EnumerateArray())
+                {
+                    if (!rel.TryGetProperty("assets", out var assets)) continue;
+                    foreach (var a in assets.EnumerateArray())
+                    {
+                        string name = a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                        if (matcher(name))
+                        {
+                            string url = a.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
+                            if (!string.IsNullOrEmpty(url)) return (url, name);
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+        return (fallbackUrl, fallbackName);
     }
 
     private static void CopyDirectory(string srcDir, string dstDir)
