@@ -20,7 +20,7 @@ Komplettes Open-Source-ModPack für **The Bus** mit drei nativen C#/.NET 8 Deskt
    - **100 % kostenlos & lokal offline:** `Gemma-3-4B-IT` (Live-KI-Leitstelle & KI-Bus-Funk), `Whisper` (Push-to-Talk Mikrofon-Erkennung) und `Piper Neural TTS` (6 deutsche Stimmen + Funk-DSP-Filter).
    - **Leitstellen-Kommandostand:** Die Leitstelle kennt deine echte Linie, Haltestellen, Fahrplanabweichung, echtes Tempolimit, Blitzer, Regen, Akku/Tank, Fahrgäste an Bord, Unfälle/Vollbremsungen, Warnblinker und nahe KI-Busse.
    - **Realistischer Funk-Alltag:** Feste Fahrerstimmen & feste Umläufe pro Bus für 4 Stunden, Sende-Cooldown & Notfall-Sperre, echte 3D-KI-Busse in der Nähe als Hauptquelle, Leitstelle-ruft-zuerst-Anweisungen, Bosch-Handset-Fenster (`HandsetForm`) & OBS-Funk-Overlay (`OverlayServer`).
-   - **1-Klick KI-Setup:** Einfach `TheBusFunk\Setup_KI_Modelle.bat` ausführen – lädt automatisch Piper + 6 deutsche Stimmen, Whisper & `Gemma-3-4B` herunter.
+   - **Automatische Erst-Einrichtung in der App:** Beim ersten Start erkennt `TheBusFunk.exe` automatisch fehlende Offline-KI-Modelle (Piper + 236 MLS-Stimmen, Whisper & `Gemma-3-4B`) und lädt sie sauber mit Fortschrittsbalken herunter – ganz ohne extra Skripte.
 
 ---
 
@@ -28,8 +28,7 @@ Komplettes Open-Source-ModPack für **The Bus** mit drei nativen C#/.NET 8 Deskt
 
 1. Unter **[Releases](../../releases)** das aktuelle Release herunterladen (oder dieses Repository klonen).
 2. Die Ordner `BusStopRadar`, `TheBusTwitch` und `TheBusFunk` nach `...\steamapps\common\The Bus\TheBus\Binaries\Win64\ue4ss\Mods\` kopieren.
-3. Für `TheBusFunk` einmalig **`TheBusFunk\Setup_KI_Modelle.bat`** ausführen (lädt die Offline-KI-Modelle herunter).
-4. *The Bus* starten – alle 3 Apps starten vollautomatisch mit dem Spiel!
+3. *The Bus* starten – alle 3 Apps starten vollautomatisch mit dem Spiel! Beim ersten Start bietet `TheBusFunk` automatisch den Download der Offline-KI-Modelle an.
 
 *(Voraussetzung: [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) – auf den meisten Windows-10/11-PCs bereits installiert.)*
 

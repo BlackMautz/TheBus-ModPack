@@ -18,7 +18,7 @@ namespace TheBusFunkApp;
 
 internal static class Program
 {
-    public const string AppVersion = "2.1.1";
+    public const string AppVersion = "2.1.2";
     public const string GitHubRepo = "BlackMautz/TheBus-ModPack";
 
     [STAThread]
@@ -472,10 +472,31 @@ public class MainForm : Form
         _pttTimer.Tick += (_, _) => OnPttPoll();
         _pttTimer.Start();
         _ = CheckForUpdatesAsync();
+        Shown += (_, _) => CheckAndOfferModelDownload();
 
         LogLine("SYSTEM", $"Betriebsfunk bereit | Mic: {_mic.StatusMessage} | KI-Texte: {(_llm.IsInstalled ? _llm.ModelLabel : "Aus")}", _green);
         var piperList = string.Join(", ", _audio.VoiceOptions.Where(v => v.IsPiper).Select(v => v.Label).Take(12));
         FunkDebugLog.Write("BOOT_SYS", $"ver={Program.AppVersion} llm={_llm.ModelLabel}(on={_cfg.UseLocalLlm}) ai={_cfg.AiChatter} fun={_cfg.FunMode} freq={_cfg.Frequency} mic={_mic.SelectedMic}(ok={_mic.IsAvailable}) memTours={_memory.TotalTours} memNotes={_memory.Notes.Count} voices=[{piperList}]");
+    }
+
+    private void CheckAndOfferModelDownload()
+    {
+        if (!ModelDownloaderForm.HasMissingModels(_menuDir)) return;
+        using var dlg = new ModelDownloaderForm(_menuDir);
+        dlg.ShowDialog(this);
+        if (dlg.DownloadedAnything)
+        {
+            try
+            {
+                string exePath = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
+                {
+                    Process.Start(new ProcessStartInfo(exePath) { UseShellExecute = true, WorkingDirectory = _menuDir });
+                    Close();
+                }
+            }
+            catch { }
+        }
     }
 
     private static string FormatKeyName(int vk) => vk switch
