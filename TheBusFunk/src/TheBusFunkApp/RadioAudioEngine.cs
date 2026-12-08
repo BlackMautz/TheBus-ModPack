@@ -557,7 +557,9 @@ public sealed class RadioAudioEngine : IDisposable
 
     private byte[] SynthesizePiperWav(string text, string modelPath, int speakerId, double rate, DispatcherMood mood)
     {
-        string tmpWav = Path.Combine(Path.GetTempPath(), $"tbfunk_{Guid.NewGuid():N}.wav");
+        string tmpDir = Path.Combine(Path.GetDirectoryName(_piperExe) ?? _voicesDir, "_tmp");
+        Directory.CreateDirectory(tmpDir);
+        string tmpWav = Path.Combine(tmpDir, $"tbfunk_{Guid.NewGuid():N}.wav");
         try
         {
             bool isMls = modelPath.Contains("mls", StringComparison.OrdinalIgnoreCase);
@@ -594,7 +596,16 @@ public sealed class RadioAudioEngine : IDisposable
 
             using var proc = Process.Start(psi);
             if (proc == null) return null;
-            proc.StandardInput.WriteLine(HumanizeForPiper(text));
+            string piperInput = HumanizeForPiper(text);
+            if (isMls)
+            {
+                // MLS wurde auf langen Einzelsätzen trainiert: mittlere Punkte/Gedankenstriche -> Kommas,
+                // damit Piper alles in einem einzigen sauberen Durchgang spricht (kein Nuscheln im 2. Satz!).
+                piperInput = System.Text.RegularExpressions.Regex.Replace(piperInput, @"\s*[–—-]\s+", ", ");
+                piperInput = System.Text.RegularExpressions.Regex.Replace(piperInput, @"[.!]+(?=\s+\S)", ",");
+                piperInput = System.Text.RegularExpressions.Regex.Replace(piperInput, @",\s*,+", ",");
+            }
+            proc.StandardInput.WriteLine(piperInput);
             proc.StandardInput.Close();
             if (!proc.WaitForExit(12000))
             {

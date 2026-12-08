@@ -811,7 +811,7 @@ end)
 
 local lastUpdErr = ""
 local inRadarTick = false
-LoopAsync(350, function()
+LoopAsync(800, function()
     if not inRadarTick then
         inRadarTick = true
         ExecuteInGameThread(function()

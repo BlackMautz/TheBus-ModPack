@@ -660,6 +660,10 @@ local function updateNametagTransforms()
         local npc = info.npc
         local tc  = info.tagComp
         if npc and npc:IsValid() and tc and tc:IsValid() then
+            local okDes, isDes = pcall(function() return npc:IsActorBeingDestroyed() end)
+            if okDes and isDes == true then
+                info.npc = nil; info.tagComp = nil
+            else
             local isTracked = (trackedUser ~= "" and info.name and info.name:lower() == trackedUser:lower())
             if isTracked then
                 if not info.trackLight or not info.trackLight:IsValid() then
@@ -757,6 +761,7 @@ local function updateNametagTransforms()
                     end
                 end
             end
+            end
         end
     end
 end
@@ -765,7 +770,7 @@ RegisterHook("/Script/Engine.PlayerController:ClientRestart", function(Context)
     inWorld = true
 end)
 
-LoopAsync(65, function()
+LoopAsync(120, function()
     if not inTick then
         inTick = true
         ExecuteInGameThread(function()

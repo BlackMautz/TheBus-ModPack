@@ -18,7 +18,7 @@ namespace TheBusFunkApp;
 
 internal static class Program
 {
-    public const string AppVersion = "2.1.2";
+    public const string AppVersion = "3.0.0";
     public const string GitHubRepo = "BlackMautz/TheBus-ModPack";
 
     [STAThread]
@@ -225,6 +225,7 @@ public class MainForm : Form
     private string _lastEndStop = "";
     private int _inactiveTourSec = 0;
     private int _tourStartAccidents, _tourStartPropDamages, _tourStartBrakes, _tourStartSpeeding, _tourStartCurbs;
+    private int _tourHardBrakeEvents, _tourSpeedEvents;
     private bool _announcedFinished;
     private bool _wasLate;
     private bool _announcedRain;
@@ -234,6 +235,8 @@ public class MainForm : Form
     private int _lastPropDamages = -1;
     private int _lastExtremeBrakes = -1;
     private int _lastSpeeding = -1;
+    private int _prevSpeedKmh = -1;
+    private DateTime _lastHardBrakeCall = DateTime.MinValue;
     private readonly HashSet<string> _announcedEvents = new();
     private int _stoppedOutsideSec;
     private string _lastCrowdedStop = "";
@@ -253,6 +256,7 @@ public class MainForm : Form
     private DateTime _lastMeetCall = DateTime.MinValue;
     private bool _hadPassengersThisTour = false;
     private int _lastShiftBand = -1;
+    private DateTime _lastPaxFeedbackCall = DateTime.MinValue;
     private sealed class WagonShiftInfo
     {
         public string Line = "";
@@ -433,6 +437,10 @@ public class MainForm : Form
     private int _lastColleagueSeed;
     private FunkVoiceRole _lastColleagueRole = FunkVoiceRole.FahrerMann;
     private DateTime _lastColleagueTime = DateTime.MinValue;
+    private bool _lastColleagueWasMeet = false;
+    private string _lastIncomingToPlayer = "";
+    private string _lastIncomingSpeaker = "";
+    private DateTime _lastIncomingTime = DateTime.MinValue;
     private DateTime _nextAiCall = DateTime.UtcNow.AddSeconds(35);
 
     public MainForm(bool autoStarted)
@@ -758,48 +766,53 @@ public class MainForm : Form
         string sw = MyWagon;
         bool recentPrompt = (DateTime.UtcNow - _lastPromptTime).TotalSeconds <= 120;
         bool recentColleague = !string.IsNullOrEmpty(_lastColleagueWagon) && (DateTime.UtcNow - _lastColleagueTime).TotalSeconds <= 90;
-        string spoken;
+        bool recentIncoming = !string.IsNullOrWhiteSpace(_lastIncomingToPlayer) && (DateTime.UtcNow - _lastIncomingTime).TotalSeconds <= 150;
 
-        if (recentColleague)
+        string BuildFallback()
         {
-            spoken = confirm
-                ? $"Ja {_lastColleagueWagon}, hier {sw} – geht klar, ich warte kurz beziehungsweise alles bestens, gute Fahrt!"
-                : $"Sorry {_lastColleagueWagon}, hier {sw} – klappt bei mir leider nicht, muss direkt weiterfahren!";
-        }
-        else if (recentPrompt && _lastPromptContext == "lostfound")
-        {
-            spoken = confirm
-                ? $"Wagen {sw} an Leitstelle, ja ich habe die Fundsache hinten gefunden und nehme sie mit zum Betriebshof."
-                : $"Wagen {sw} an Leitstelle, negativ – ich habe hinten nachgeschaut, hier liegt leider nichts mehr.";
-        }
-        else if (recentPrompt && _lastPromptContext is "fullbus" or "leftbehind")
-        {
-            spoken = confirm
-                ? $"Wagen {sw} an Leitstelle, ja bitte schickt mir einen Verstärker, der Bus ist komplett voll!"
-                : $"Wagen {sw} an Leitstelle, nein danke, kein Verstärker nötig – das passt noch, ich schaffe das.";
-        }
-        else if (recentPrompt && _lastPromptContext is "accident" or "hazard" or "brake")
-        {
-            spoken = confirm
-                ? $"Wagen {sw} an Leitstelle, ja alles okay bei mir, der Bus ist fahrbereit und ich brauche keine Hilfe."
-                : $"Wagen {sw} an Leitstelle, negativ – ich brauche hier bitte Hilfe und Unterstützung!";
-        }
-        else if (recentPrompt && _lastPromptContext is "delay" or "stau")
-        {
-            spoken = confirm
-                ? $"Wagen {sw} an Leitstelle, verstanden – es geht langsam weiter, ich melde mich."
-                : $"Wagen {sw} an Leitstelle, negativ – hier geht gerade gar nichts voran, es dauert noch länger.";
-        }
-        else
-        {
-            spoken = confirm
-                ? $"Wagen {sw} an Leitstelle, verstanden – geht klar, alles in Ordnung."
-                : $"Wagen {sw} an Leitstelle, negativ – das geht bei mir leider nicht.";
+            if (recentColleague)
+            {
+                string cw = _lastColleagueWagon;
+                return _lastColleagueWasMeet
+                    ? (confirm ? $"Ja {cw}, hier {sw} – geht klar, ich warte kurz auf die Umsteiger!" : $"Sorry {cw}, hier {sw} – kann leider nicht warten, muss direkt weiterfahren!")
+                    : (confirm ? $"Ja {cw}, hier {sw} – alles bestens bei mir, gute Fahrt dir auch!" : $"Hi {cw}, hier {sw} – heute ganz schön stressig, aber läuft schon, gute Fahrt!");
+            }
+            if (recentPrompt && _lastPromptContext == "lostfound")
+                return confirm ? $"Wagen {sw} an Leitstelle, ja ich habe die Fundsache hinten gefunden und gebe sie auf dem Hof ab." : $"Wagen {sw} an Leitstelle, negativ – hier liegt hinten leider nichts mehr.";
+            if (recentPrompt && _lastPromptContext is "fullbus" or "leftbehind")
+                return confirm ? $"Wagen {sw} an Leitstelle, ja bitte schickt mir einen Verstärker, der Bus ist voll!" : $"Wagen {sw} an Leitstelle, nein danke, kein Verstärker nötig – das passt noch.";
+            if (recentPrompt && _lastPromptContext is "accident" or "hazard" or "brake")
+                return confirm ? $"Wagen {sw} an Leitstelle, ja alles okay bei mir, der Bus ist fahrbereit." : $"Wagen {sw} an Leitstelle, negativ – ich brauche hier bitte Hilfe und Unterstützung!";
+            if (recentPrompt && _lastPromptContext is "delay" or "stau")
+                return confirm ? $"Wagen {sw} an Leitstelle, verstanden – es rollt langsam wieder an." : $"Wagen {sw} an Leitstelle, negativ – hier geht gerade gar nichts voran.";
+            return confirm ? $"Wagen {sw} an Leitstelle, verstanden – geht klar." : $"Wagen {sw} an Leitstelle, negativ – klappt bei mir leider nicht.";
         }
 
-        Speak($"WAGEN {sw} ({(confirm ? "JA" : "NEIN")})", spoken, FunkVoiceRole.EigenerFahrer, _green, 1.0);
-        FunkDebugLog.Write("QUICK_KEY", $"confirm={confirm} ctx={_lastPromptContext} col={_lastColleagueWagon} spoken=\"{spoken}\"");
-        HandleMicTranscript(spoken, fromQuickKey: true);
+        void DispatchQuick(string spoken)
+        {
+            Speak($"WAGEN {sw} ({(confirm ? "JA" : "NEIN")})", spoken, FunkVoiceRole.EigenerFahrer, _green, 1.0);
+            FunkDebugLog.Write("QUICK_KEY", $"confirm={confirm} ctx={_lastPromptContext} col={_lastColleagueWagon} meet={_lastColleagueWasMeet} spoken=\"{spoken}\"");
+            _lastIncomingToPlayer = "";
+            HandleMicTranscript(spoken, fromQuickKey: true);
+            if (!recentColleague) _lastPromptTime = DateTime.MinValue;
+        }
+
+        if (_cfg.UseLocalLlm && _llm.IsReady)
+        {
+            string lineSnap = MyLine, stopSnap = ActiveStop;
+            string incSpk = recentIncoming ? _lastIncomingSpeaker : (recentColleague ? $"Wagen {_lastColleagueWagon}" : "Leitstelle");
+            string incTxt = recentIncoming ? _lastIncomingToPlayer : "";
+            string colW = _lastColleagueWagon;
+            bool toCol = recentColleague;
+            System.Threading.Tasks.Task.Run(async () =>
+            {
+                string aiLine = await _llm.GenerateQuickDriverReplyAsync(sw, lineSnap, stopSnap, incSpk, incTxt, confirm, toCol, colW);
+                BeginInvoke(() => DispatchQuick(!string.IsNullOrWhiteSpace(aiLine) ? aiLine : BuildFallback()));
+            });
+            return;
+        }
+
+        DispatchQuick(BuildFallback());
     }
 
     private void SetPromptContext(string ctx)
@@ -841,6 +854,7 @@ public class MainForm : Form
                 spoken = Regex.Replace(spoken, @"\bverkehrs?\s+und\s+fall\b", "Verkehrsunfall", RegexOptions.IgnoreCase);
         spoken = Regex.Replace(spoken, @"\bun\s+fall\b", "Unfall", RegexOptions.IgnoreCase);
         spoken = Regex.Replace(spoken, @"\bhalte\s*stellen?\s*bremse\b", "Haltestellenbremse", RegexOptions.IgnoreCase);
+        spoken = Regex.Replace(spoken, @"\balten?\s+stelle\b", "Haltestelle", RegexOptions.IgnoreCase);
         string low = spoken.ToLowerInvariant();
         string sw = MyWagon;
         string stop = ActiveStop;
@@ -912,6 +926,7 @@ public class MainForm : Form
             string curSnap = cur, nxtSnap = stop, offSnap = _lastState.Offset ?? "", timeSnap = _lastState.Time ?? "";
             string recentReason = (recentPrompt && !string.IsNullOrWhiteSpace(_lastLeitstelleReason)) ? $"Anlass deines letzten Rufs an den Fahrer: {_lastLeitstelleReason}" : (recentPrompt ? _lastPromptContext : "normaler Betrieb");
             string ctxSnap = briefCtx ?? memCtx ?? pauseCtx ?? emergencyCtx ?? techCtx ?? recentReason;
+            if (recentPrompt) { _lastPromptContext = "general"; _lastLeitstelleReason = ""; _lastPromptTime = DateTime.MinValue; }
                         bool wantsTelemetry =
                 !string.IsNullOrEmpty(techCtx) || !string.IsNullOrEmpty(briefCtx) ||
                 low.Contains("wetter") || low.Contains("regen") || low.Contains("fahrplan") ||
@@ -1829,6 +1844,14 @@ public class MainForm : Form
     private void Speak(string speaker, string text, FunkVoiceRole role, Color col, double rate = 1.0, int seed = 0, int distM = -1, string wagonId = null, bool forceRole = false, int delayBeforeMs = 0)
     {
         if (role == FunkVoiceRole.Leitstelle) _llm?.RememberLeitstelleCall(text);
+        if (role != FunkVoiceRole.EigenerFahrer && !string.IsNullOrWhiteSpace(text) &&
+            (text.Contains(MyWagon, StringComparison.OrdinalIgnoreCase) ||
+             (!string.IsNullOrEmpty(_lastColleagueWagon) && (DateTime.UtcNow - _lastColleagueTime).TotalSeconds <= 10 && string.Equals(wagonId, _lastColleagueWagon, StringComparison.OrdinalIgnoreCase))))
+        {
+            _lastIncomingToPlayer = text;
+            _lastIncomingSpeaker = speaker;
+            _lastIncomingTime = DateTime.UtcNow;
+        }
         string normWagon = !string.IsNullOrWhiteSpace(wagonId)
             ? RadioAudioEngine.NormalizeWagonId(wagonId)
             : (role is FunkVoiceRole.FahrerMann or FunkVoiceRole.FahrerFrau ? RadioAudioEngine.NormalizeWagonId(speaker) : "");
@@ -1960,12 +1983,12 @@ public class MainForm : Form
         }
         else if (preset == "Mittel")
         {
-            _cfg.PctSpeed = 50; _cfg.PctDriving = 55; _cfg.PctService = 55; _cfg.PctSchedule = 55;
+            _cfg.PctSpeed = 55; _cfg.PctDriving = 60; _cfg.PctService = 60; _cfg.PctSchedule = 60;
         }
         else if (preset == "Hard")
         {
-            _cfg.PctSpeed = 85; _cfg.PctDriving = 90; _cfg.PctService = 90; _cfg.PctSchedule = 90;
-            _stressScore = Math.Max(_stressScore, 62);
+            _cfg.PctSpeed = 100; _cfg.PctDriving = 100; _cfg.PctService = 100; _cfg.PctSchedule = 100;
+            _stressScore = Math.Max(_stressScore, 65);
         }
         UpdateStrictnessLabel();
     }
@@ -2643,6 +2666,42 @@ public class MainForm : Form
         return MyLine;
     }
 
+    private static string BuildEscalationHint(string what, int count) => count switch
+    {
+        <= 1 => $"Es ist heute das 1. Mal ({what}) – reagiere noch ruhig, sachlich und kollegial.",
+        2 => $"Es ist schon das 2. Mal auf dieser Tour ({what}) – reagiere spürbar genervt und sag ihm, er soll sich zusammenreißen.",
+        3 => $"Es ist bereits das 3. Mal ({what}) – werde deutlich strenger und kündige eine Meldung an den Betriebsleiter an.",
+        4 => $"Schon das 4. Mal ({what}) – werde richtig sauer und sag direkt, dass die Werkstattkosten bzw. der Strafzettel bald auf seine eigene Kappe gehen!",
+        5 => $"Schon Nummer 5 ({what}) – sei fassungslos, frag ob er den Bus heute komplett zerlegen will und bestell ihn nach der Schicht zum Chef!",
+        6 or 7 => $"Bereits {count} Vorfälle ({what}) – sei bitter-genervt: Die Werkstatt macht wegen ihm heute Überstunden und er zahlt den Schaden bald selbst!",
+        8 or 9 => $"Unglaublich, schon {count} Mal ({what}) – komplett am Ende: Sag ihm, die Versicherung hat gerade angerufen und will ihn persönlich sprechen!",
+        10 or 11 or 12 => $"Schon {count} Vorfälle ({what}) – tiefer Sarkasmus: Gratulier ihm ironisch und frag, ob du ihm lieber ein Fahrrad oder ein Tretauto rausschicken sollst!",
+        13 or 14 or 15 => $"Bereits {count} Mal ({what}) – völlig verzweifelt: Sag ihm, der Abschleppwagen fährt ihm ab jetzt einfach dauerhaft hinterher!",
+        16 or 17 or 18 => $"Schon Nummer {count} ({what}) – Galgenhumor: Sag ihm, du hast ein Spendenkonto für die Bus-Flotte eröffnet und er zahlt jeden Cent aus eigener Tasche!",
+        19 => $"SCHON 19 VORFÄLLE ({what}) – kurz vor dem Nervenzusammenbruch: Warn ihn, noch ein einziger Kratzer und du nimmst ihm persönlich den Schlüssel weg!",
+        _ => $"ABSOLUTE ESKALATION – NUMMER {count} ({what})!! Neuer negativer Betriebsrekord! Sag ihm völlig fassungslos, die Werkstatt weint schon und sein Monatsgehalt ist offiziell futsch!"
+    };
+
+    private static string BuildSpeedEscalationHint(int count, bool isFlash)
+    {
+        string kind = isFlash ? "Blitzer" : "Zu schnell gefahren";
+        return count switch
+        {
+            <= 1 => $"1. Verstoß ({kind}): Ermahne ihn ruhig und sachlich, das Tempo einzuhalten.",
+            2 => $"WICHTIG – SCHON DER 2. VERSTOSS ({kind}) auf dieser Tour! Nenne ausdrücklich das 'zweite Mal' und sag spürbar genervt, er soll jetzt endlich vom Gas gehen!",
+            3 => $"WICHTIG – SCHON DAS 3. MAL ({kind})! Sag ihm ausdrücklich, dass es das dritte Mal ist und er den Strafzettel diesmal selbst zahlt!",
+            4 => $"WICHTIG – SCHON DAS 4. MAL ({kind})! Werde richtig sauer und erinner ihn ausdrücklich an die Punkte in Flensburg!",
+            5 => $"WICHTIG – NUMMER 5 ({kind})! Bestell ihn ausdrücklich nach der Schicht zum Betriebsleiter wegen seiner Raserei!",
+            6 or 7 => $"WICHTIG – BEREITS {count} MAL ({kind})! Sag bitter-ironisch, die Polizei legt bald ein eigenes Fotoalbum für ihn an und er zahlt jedes Bußgeld selbst!",
+            8 or 9 => $"WICHTIG – SCHON {count} MAL ({kind})! Warn ihn ernsthaft, dass sein Bus-Führerschein jetzt in akuter Gefahr ist!",
+            10 or 11 or 12 => $"WICHTIG – BEREITS {count} MAL ({kind})! Frag ihn sarkastisch, ob er heute ein Formel-1-Rennen fährt oder einen Linienbus steuert!",
+            13 or 14 or 15 => $"WICHTIG – SCHON {count} MAL ({kind})! Sag verzweifelt, das Ordnungsamt bedankt sich herzlich für seine großzügige Spende!",
+            16 or 17 or 18 => $"WICHTIG – NUMMER {count} ({kind})! Sag mit Galgenhumor, in Flensburg gibt es bald keinen Platz mehr auf seinem Punktekonto!",
+            19 => $"WICHTIG – SCHON 19 MAL ({kind})! Warn ihn kurz vor dem Kollaps: Noch ein einziger Verstoß und sein Führerschein ist offiziell weg!",
+            _ => $"WICHTIG – BLITZER-WELTREKORD NUMMER {count} ({kind})!! Sag völlig fassungslos, sein ganzes Monatsgehalt geht direkt an die Bußgeldstelle und er kann ab morgen zu Fuß gehen!"
+        };
+    }
+
     private void TriggerAiChatter()
     {
         bool liveLlm = _cfg.UseLocalLlm && _llm.IsReady;
@@ -2706,26 +2765,62 @@ public class MainForm : Form
         string aiStop = null;
         int aiDistM = -1;
 
-                // Netz-Ereignis aufgreifen (~40% Chance nach 85s, damit mehrere Busse ueber dasselbe Chaos reden!)
-        bool isNetFollowup = false;
-        if (customAiTopic == null && _netIncidentUntil > DateTime.UtcNow && !_netIncidentFollowupDone &&
-            (DateTime.UtcNow - (_netIncidentUntil - TimeSpan.FromMinutes(14))).TotalSeconds >= 85 &&
-            Random.Shared.Next(100) < 42)
-        {
-            _netIncidentFollowupDone = true;
-            isNetFollowup = true;
-            customAiTopic = $"bezieht sich direkt auf die vorherige Funkmeldung von Wagen {_netIncidentWagon} bei {_netIncidentStop} (\"{_netIncidentDesc}\") und meldet kurz, ob es dort immer noch eng ist oder sich jetzt langsam auflöst";
-        }
-
         // 1. Bevorzugt echte, freie 3D-KI-Busse (50–1200 m)
         var realBuses = (_lastState.AiBuses ?? new List<AiBusInfo>())
             .Where(b => (b.DistM < 0 || b.DistM >= 50) && !string.IsNullOrWhiteSpace(b.Wagon) && IsWagonAvailableForChatter(b.Wagon))
             .GroupBy(b => RadioAudioEngine.NormalizeWagonId(b.Wagon)).Select(g => g.First())
             .ToList();
+
+        // Netz-Ereignis NUR ehrlich aufgreifen: entweder ein ECHTER 3D-KI-Bus vor Ort, oder Leitstellen-Kamera an großem Knoten/Endstelle!
+        bool isNetFollowup = false;
+        AiBusInfo netFollowupBus = null;
+        if (customAiTopic == null && _netIncidentUntil > DateTime.UtcNow && !_netIncidentFollowupDone &&
+            !string.IsNullOrWhiteSpace(_netIncidentStop) &&
+            (DateTime.UtcNow - (_netIncidentUntil - TimeSpan.FromMinutes(14))).TotalSeconds >= 85)
+        {
+            netFollowupBus = realBuses.FirstOrDefault(b =>
+                !b.Wagon.Equals(_netIncidentWagon, StringComparison.OrdinalIgnoreCase) &&
+                CleanStopName(b.CurStop).Equals(_netIncidentStop, StringComparison.OrdinalIgnoreCase));
+
+            if (netFollowupBus != null)
+            {
+                _netIncidentFollowupDone = true;
+                isNetFollowup = true;
+                bool moving = netFollowupBus.SpeedKmh > 6;
+                customAiTopic = moving
+                    ? $"meldet der Leitstelle als kurzes Lage-Update (KEINE Frage!), dass er gerade selbst bei {_netIncidentStop} durchfährt und sich das vorherige Problem von Wagen {_netIncidentWagon} jetzt langsam auflöst"
+                    : $"meldet der Leitstelle als kurzes Lage-Update (KEINE Frage!), dass er gerade selbst bei {_netIncidentStop} steht und es wegen der vorherigen Meldung von Wagen {_netIncidentWagon} leider immer noch ziemlich eng ist";
+            }
+            else if (Random.Shared.Next(100) < 35)
+            {
+                string incLow = _netIncidentStop.ToLowerInvariant();
+                bool isBigHub = incLow.Contains("bahnhof") || incLow.Contains("hbf") || incLow.Contains("zob") ||
+                                incLow.Contains("zentrum") || incLow.Contains("rathaus") || incLow.Contains("markt") ||
+                                incLow.Contains("platz") || incLow.Contains("post") ||
+                                (!string.IsNullOrWhiteSpace(_lastState.EndStop) && CleanStopName(_lastState.EndStop).Equals(_netIncidentStop, StringComparison.OrdinalIgnoreCase));
+                if (isBigHub)
+                {
+                    _netIncidentFollowupDone = true;
+                    bool cleared = Random.Shared.Next(100) < 60;
+                    string fbCam = cleared
+                        ? $"Kurze Info an alle Wagen: Ich sehe gerade auf unseren Kameras an {_netIncidentStop}, dass sich der Rückstau von vorhin langsam wieder auflöst. Gute Fahrt, Ende."
+                        : $"Kurze Info an alle Wagen: Auf den Kameras an {_netIncidentStop} steht der Verkehr leider immer noch ziemlich dicht – stellt euch dort weiter auf leichten Verzug ein, Ende.";
+                    string camSit = cleared
+                        ? $"Du schaust in der Leitstelle auf die Verkehrskameras am großen Knotenpunkt {_netIncidentStop} und gibst eine kurze Entwarnung an alle Fahrer: Das vorherige Problem von Wagen {_netIncidentWagon} löst sich langsam wieder auf."
+                        : $"Du schaust in der Leitstelle auf die Verkehrskameras am großen Knotenpunkt {_netIncidentStop} und warnst kurz alle Fahrer: Dort staut es sich nach der Meldung von Wagen {_netIncidentWagon} leider immer noch.";
+                    LogLine("AUSLÖSER", $"Kamera-Check Leitstelle an {_netIncidentStop}", _muted);
+                    FunkDebugLog.Write("TRIGGER", $"NetIncidentCamCheck stop={_netIncidentStop} cleared={cleared}");
+                    SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()} (AN ALLE)", fbCam, camSit,
+                        FunkVoiceRole.Leitstelle, _cyan, 1.0, stopOverride: _netIncidentStop, isBroadcast: true);
+                    return;
+                }
+            }
+        }
+
         if (realBuses.Count > 0)
         {
             var near = realBuses.Where(b => b.DistM <= 600).ToList();
-            var ai = near.Count > 0 ? near[Random.Shared.Next(near.Count)] : realBuses[Random.Shared.Next(realBuses.Count)];
+            var ai = netFollowupBus ?? (near.Count > 0 ? near[Random.Shared.Next(near.Count)] : realBuses[Random.Shared.Next(realBuses.Count)]);
             aiWagon = ai.Wagon;
             aiDistM = ai.DistM;
             var shift = GetOrCreateShift(aiWagon);
@@ -3037,7 +3132,7 @@ public class MainForm : Form
             _lineStopPools.Clear();
             _audio.ResetWagonVoices();
             _spawnGraceUntil = DateTime.UtcNow.AddSeconds(6);
-            _lastPedInjured = -1; _lastSteerings = -1; _lastSafetyBroken = -1; _lastCurbstones = -1; _lastLeftBehind = -1; _offroadSec = 0;
+            _lastPedInjured = -1; _lastSteerings = -1; _lastSafetyBroken = -1; _lastCurbstones = -1; _lastLeftBehind = -1; _offroadSec = 0; _prevSpeedKmh = -1;
             _loggedInitialState = false;
         }
         int curPlanCnt = st.PlanLines?.Count ?? 0;
@@ -3054,7 +3149,7 @@ public class MainForm : Form
             _lastWagonForGrace = st.Wagon;
             _hasStartedFirstTour = false; _lastShiftBand = -1; _lastTourKey = ""; _pendingTourKey = "";
             _spawnGraceUntil = DateTime.UtcNow.AddSeconds(6);
-            _lastPedInjured = -1; _lastSteerings = -1; _lastSafetyBroken = -1; _lastCurbstones = -1; _lastLeftBehind = -1; _offroadSec = 0;
+            _lastPedInjured = -1; _lastSteerings = -1; _lastSafetyBroken = -1; _lastCurbstones = -1; _lastLeftBehind = -1; _offroadSec = 0; _prevSpeedKmh = -1;
         }
 
         string sw = MyWagon;
@@ -3114,45 +3209,60 @@ public class MainForm : Form
             string where = !string.IsNullOrWhiteSpace(st.CurStop) ? st.CurStop : ActiveStop;
             FunkDebugLog.Write("TRIGGER", $"Accident count={st.Accidents} stop={where}");
             LogLine("AUSLÖSER", $"Unfall (#{st.Accidents}) bei {where}", _muted);
+            int accCount = Math.Max(1, st.Accidents - _tourStartAccidents);
+            string accEsc = BuildEscalationHint("Unfall", accCount);
             SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
             FunkPhrases.Accident(mood, MapTitle, sw, where),
-                $"Dringend: Im System wurde gerade ein Unfall / eine Kollision bei Wagen {sw} im Bereich {where} gemeldet! Nachfragen ob alle unverletzt sind und ob Hilfe oder Werkstattwagen gebraucht wird.",
+                $"Dringend: Wagen {sw} hat SELBST gerade schon Unfall #{accCount} gebaut (Kollision bei {where})! {accEsc} Frag kurz nach, ob alle unverletzt sind und ob Hilfe gebraucht wird.",
                 FunkVoiceRole.Leitstelle, _red, FunkPhrases.MoodRate(mood), stopOverride: where);
         }
         _lastAccidents = st.Accidents;
 
         // A2. Sachschaden (z. B. Schild/Bordstein/Poller gestreift)
-        if (_lastPropDamages >= 0 && st.PropertyDamages > _lastPropDamages && DateTime.UtcNow >= _spawnGraceUntil && (DateTime.UtcNow - _lastPropWarn).TotalSeconds >= 25 && Random.Shared.Next(100) < _cfg.PctDriving)
+        int propCoolSec = _cfg.PctDriving >= 85 ? 10 : (_cfg.PctDriving >= 45 ? 25 : 45);
+        if (_lastPropDamages >= 0 && st.PropertyDamages > _lastPropDamages && DateTime.UtcNow >= _spawnGraceUntil && (DateTime.UtcNow - _lastPropWarn).TotalSeconds >= propCoolSec && Random.Shared.Next(100) < _cfg.PctDriving)
         {
             AdjustStress(18);
             mood = GetCurrentMood();
             SetPromptContext("accident");
             string where = !string.IsNullOrWhiteSpace(st.CurStop) ? st.CurStop : ActiveStop;
             _lastPropWarn = DateTime.UtcNow;
-            FunkDebugLog.Write("TRIGGER", $"PropertyDamage count={st.PropertyDamages} stop={where}");
+            int dmgCount = Math.Max(1, (st.PropertyDamages - _tourStartPropDamages) + Math.Max(0, st.Accidents - _tourStartAccidents));
+            string dmgEsc = BuildEscalationHint("Sachschaden", dmgCount);
+            FunkDebugLog.Write("TRIGGER", $"PropertyDamage count={st.PropertyDamages} tourDmg={dmgCount} stop={where}");
             LogLine("AUSLÖSER", $"Leichter Sachschaden (#{st.PropertyDamages}) bei {where}", _muted);
             SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
             FunkPhrases.PropertyDamage(mood, MapTitle, sw, where),
-                $"Das Bordsystem meldet einen leichten Sachschaden / Kontakt (z. B. Poller oder Schild gestreift) bei {where}. Kurz fragen ob der Bus fahrbereit ist.",
+                $"Das Bordsystem meldet Sachschaden #{dmgCount} (z. B. Poller oder Schild gestreift) bei {where}. {dmgEsc} Frag ob der Bus noch fahrbereit ist.",
                 FunkVoiceRole.Leitstelle, _amber, FunkPhrases.MoodRate(mood), stopOverride: where);
         }
         _lastPropDamages = st.PropertyDamages;
 
-        // A3. Vollbremsung erkannt (Extreme Brakes)
-        if (_lastExtremeBrakes >= 0 && st.ExtremeBrakes > _lastExtremeBrakes && DateTime.UtcNow >= _spawnGraceUntil && Random.Shared.Next(100) < _cfg.PctDriving)
+        // A3. Vollbremsung erkannt (Spielzähler ODER eigene km/h-Verzögerungsmessung!)
+        int brakeDropThresh = _cfg.PctDriving >= 85 ? 20 : (_cfg.PctDriving >= 45 ? 26 : 32);
+        int brakeCoolSec = _cfg.PctDriving >= 85 ? 10 : (_cfg.PctDriving >= 45 ? 25 : 45);
+        int speedDrop = _prevSpeedKmh >= 0 ? (_prevSpeedKmh - st.SpeedKmh) : 0;
+        bool gameBrake = _lastExtremeBrakes >= 0 && st.ExtremeBrakes > _lastExtremeBrakes;
+        bool sensorBrake = _prevSpeedKmh >= 24 && speedDrop >= brakeDropThresh && st.InWorld && !st.GamePaused;
+        if ((gameBrake || sensorBrake) && DateTime.UtcNow >= _spawnGraceUntil && (DateTime.UtcNow - _lastHardBrakeCall).TotalSeconds >= brakeCoolSec && Random.Shared.Next(100) < _cfg.PctDriving)
         {
+            _lastHardBrakeCall = DateTime.UtcNow;
+            _tourHardBrakeEvents++;
             AdjustStress(22);
             mood = GetCurrentMood();
             SetPromptContext("brake");
             string where = !string.IsNullOrWhiteSpace(st.CurStop) ? st.CurStop : ActiveStop;
-            FunkDebugLog.Write("TRIGGER", $"ExtremeBrake count={st.ExtremeBrakes} stop={where}");
-            LogLine("AUSLÖSER", $"Vollbremsung (#{st.ExtremeBrakes}) bei {where}", _muted);
+            string brakeDetail = sensorBrake ? $"(-{speedDrop} km/h)" : $"(#{st.ExtremeBrakes})";
+            string brkEsc = BuildEscalationHint("Vollbremsung", _tourHardBrakeEvents);
+            FunkDebugLog.Write("TRIGGER", $"ExtremeBrake {brakeDetail} tourBrk={_tourHardBrakeEvents} stop={where}");
+            LogLine("AUSLÖSER", $"Vollbremsung {brakeDetail} bei {where}", _muted);
             SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
             FunkPhrases.ExtremeBrake(mood, MapTitle, sw, where),
-                $"Telemetrie meldet eine starke Vollbremsung bei {where}. Kurz nachfragen ob bei den Fahrgästen alles ok ist.",
+                $"Telemetrie meldet Vollbremsung #{_tourHardBrakeEvents} {brakeDetail} bei {where}. {brkEsc} Frag ob bei den Fahrgästen alles ok ist.",
                 FunkVoiceRole.Leitstelle, _amber, FunkPhrases.MoodRate(mood), stopOverride: where);
         }
-                _lastExtremeBrakes = st.ExtremeBrakes;
+        _lastExtremeBrakes = st.ExtremeBrakes;
+        _prevSpeedKmh = st.InWorld && !st.GamePaused ? st.SpeedKmh : -1;
 
         // A3b. Fussgaenger angefahren -> hoechster Notruf!
         if (_lastPedInjured >= 0 && st.PedestrianInjureds > _lastPedInjured && DateTime.UtcNow >= _spawnGraceUntil && _cfg.PctDriving > 0)
@@ -3170,7 +3280,8 @@ public class MainForm : Form
         _lastPedInjured = st.PedestrianInjureds;
 
         // A3c. Erweiterte Fahrweise-Sensoren (Bordsteine, extremes Lenken, Sicherheitsabstand, Offroad) nach PctDriving (%)
-        bool canDriveWarn = !inPause && _cfg.PctDriving > 0 && DateTime.UtcNow >= _spawnGraceUntil && (DateTime.UtcNow - _lastDrivingWarn).TotalMinutes >= 8;
+        double driveCoolMin = _cfg.PctDriving >= 85 ? 2.5 : (_cfg.PctDriving >= 45 ? 7.0 : 12.0);
+        bool canDriveWarn = !inPause && _cfg.PctDriving > 0 && DateTime.UtcNow >= _spawnGraceUntil && (DateTime.UtcNow - _lastDrivingWarn).TotalMinutes >= driveCoolMin;
         if (st.Offroad && st.SpeedKmh >= 10) _offroadSec++; else _offroadSec = 0;
 
         if (canDriveWarn)
@@ -3340,6 +3451,7 @@ public class MainForm : Form
             _tourStartedUtc = DateTime.UtcNow;
             _tourStartStop = CleanStopName(st.CurStop);
             _tourStartAccidents = st.Accidents; _tourStartPropDamages = st.PropertyDamages; _tourStartBrakes = st.ExtremeBrakes; _tourStartSpeeding = st.Speeding; _tourStartCurbs = st.Curbstones;
+            _tourHardBrakeEvents = 0; _tourSpeedEvents = 0;
             string dest = string.IsNullOrWhiteSpace(st.EndStop) ? "Ziel" : st.EndStop;
             _lastEndStop = dest;
             
@@ -3394,8 +3506,15 @@ public class MainForm : Form
             string extraPrompt = startExtras.Count > 0 ? " " + string.Join(" ", startExtras) : "";
             string memPrompt = (!isSwitch && !string.IsNullOrWhiteSpace(_memory.LastSummary) && _memory.TotalTours > 0) ? $" Hinweis aus letzter Schicht: {_memory.LastSummary}" : "";
             string sitTour = isSwitch
-                ? $"Wagen {MyWagon} hat gerade auf die nächste Linie bzw. Rückfahrt gewechselt: Linie {st.Line} Richtung {dest} (er war schon im Dienst, KEIN 'Guten Tag/Abend'!). Bestätige kurz und locker den Linien-/Richtungswechsel.{extraPrompt}"
-                : $"Begrüße Wagen {MyWagon} ({GetTimeGreeting()}) zum Start auf Linie {st.Line} Richtung {dest}.{extraPrompt}{memPrompt}";
+                ? Pick(
+                    $"Wagen {MyWagon} hat gerade auf die nächste Tour gewechselt: Linie {st.Line} Richtung {dest} (KEIN 'Guten Tag/Abend'!). Bestätige kurz und locker, dass der neue Umlauf im System steht.{extraPrompt}",
+                    $"Wagen {MyWagon} startet seine Rückfahrt auf Linie {st.Line} Richtung {dest} (er war schon im Dienst, KEIN 'Guten Tag'!). Wünsch ihm knapp eine ruhige Rücktour.{extraPrompt}",
+                    $"Linien-/Richtungswechsel bei Wagen {MyWagon} auf Linie {st.Line} nach {dest} (KEIN 'Guten Tag'!). Gib ihm kurz frei und wünsch knitterfreie Weiterfahrt.{extraPrompt}")
+                : Pick(
+                    $"Begrüße Wagen {MyWagon} ({GetTimeGreeting()}) locker zum Dienstbeginn auf Linie {st.Line} Richtung {dest} und gib die Fahrt frei.{extraPrompt}{memPrompt}",
+                    $"Heiß Wagen {MyWagon} ({GetTimeGreeting()}) kurz und kollegial auf Linie {st.Line} Richtung {dest} willkommen und wünsch eine entspannte Schicht.{extraPrompt}{memPrompt}",
+                    $"Kurzer Schichtstart-Gruß ({GetTimeGreeting()}) an Wagen {MyWagon}: Linie {st.Line} Richtung {dest} ist angemeldet, komm gut durch den Verkehr.{extraPrompt}{memPrompt}",
+                    $"Melde dich ({GetTimeGreeting()}) kurz bei Wagen {MyWagon} – dein Kurs auf der {st.Line} nach {dest} ist im Rechner drin, viel Spaß auf der Runde.{extraPrompt}{memPrompt}");
             if (isSwitch) fbTour = $"Alles klar Wagen {sw}, Linienwechsel auf die {st.Line} Richtung {dest} ist im System. Gute Weiterfahrt, Ende.";
             SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
                 fbTour,
@@ -3405,16 +3524,21 @@ public class MainForm : Form
             ScheduleNextAiCall();
         }
 
-        // 1b. Echter Blitzer (100% melden!) vs. freies Zu-schnell-Fahren (50/50)
+        // 1b. Echter Blitzer (100% melden!) vs. freies Zu-schnell-Fahren (einheitliche Spiel-Toleranz: +10 km/h überall!)
+        int speedTol = 10;
+        double speedCoolMin = _cfg.PctSpeed >= 85 ? 3.5 : (_cfg.PctSpeed >= 45 ? 9.0 : 15.0);
+        double speedRetryMin = _cfg.PctSpeed >= 85 ? 1.0 : 3.0;
         bool gotFlashed = (_lastSpeeding >= 0 && st.Speeding > _lastSpeeding && DateTime.UtcNow >= _spawnGraceUntil);
-        bool gpsTooFast = !gotFlashed && ((st.SpeedLimit > 0 && st.SpeedKmh >= Math.Max(35, st.SpeedLimit + 12)) || (st.SpeedLimit <= 0 && st.SpeedKmh >= 95));
+        bool gpsTooFast = !gotFlashed && ((st.SpeedLimit > 0 && st.SpeedKmh >= st.SpeedLimit + speedTol) || (st.SpeedLimit <= 0 && st.SpeedKmh >= 95));
         _lastSpeeding = st.Speeding;
         if (gotFlashed && _cfg.PctSpeed > 0 && (DateTime.UtcNow - _lastFlashCall).TotalSeconds >= 45)
         {
             _lastFlashCall = DateTime.UtcNow;
             _lastSpeedCall = DateTime.UtcNow;
+            _tourSpeedEvents++;
             AdjustStress(20);
-            FunkDebugLog.Write("TRIGGER", $"BLITZER (100%) count={st.Speeding} kmh={st.SpeedKmh} lim={st.SpeedLimit}");
+            string spdEsc = BuildSpeedEscalationHint(_tourSpeedEvents, isFlash: true);
+            FunkDebugLog.Write("TRIGGER", $"BLITZER (100%) count={st.Speeding} tourSpd={_tourSpeedEvents} kmh={st.SpeedKmh} lim={st.SpeedLimit}");
             LogLine("AUSLÖSER", $"Blitzer ausgelöst ({st.SpeedKmh} km/h bei {st.SpeedLimit})", _muted);
             AddTourMemory("Geblitzt worden");
             string flashInfo = st.SpeedLimit > 0
@@ -3422,24 +3546,26 @@ public class MainForm : Form
                 : $"Der Bus hat gerade eine Blitzer-Auslösung bei {st.SpeedKmh} km/h gemeldet!";
             SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
                 FunkPhrases.Speeding(GetCurrentMood(), MapTitle, sw, MyLine),
-                $"{flashInfo} Klare, direkte Durchsage der Leitstelle wegen des Blitzers.",
+                $"{flashInfo} {spdEsc}",
                 FunkVoiceRole.Leitstelle, _red, FunkPhrases.MoodRate(GetCurrentMood()), isPriority: true);
         }
-        else if (gpsTooFast && _cfg.PctSpeed > 0 && (DateTime.UtcNow - _lastSpeedCall).TotalMinutes >= 12 && DateTime.UtcNow >= _nextSpeedRollAllowed)
+        else if (gpsTooFast && _cfg.PctSpeed > 0 && (DateTime.UtcNow - _lastSpeedCall).TotalMinutes >= speedCoolMin && DateTime.UtcNow >= _nextSpeedRollAllowed)
         {
-            _nextSpeedRollAllowed = DateTime.UtcNow.AddMinutes(3);
+            _nextSpeedRollAllowed = DateTime.UtcNow.AddMinutes(speedRetryMin);
             if (Random.Shared.Next(100) < _cfg.PctSpeed)
             {
                 _lastSpeedCall = DateTime.UtcNow;
+                _tourSpeedEvents++;
                 AdjustStress(15);
-                FunkDebugLog.Write("TRIGGER", $"Speeding HIT kmh={st.SpeedKmh} lim={st.SpeedLimit}");
+                string spdEsc = BuildSpeedEscalationHint(_tourSpeedEvents, isFlash: false);
+                FunkDebugLog.Write("TRIGGER", $"Speeding HIT tourSpd={_tourSpeedEvents} kmh={st.SpeedKmh} lim={st.SpeedLimit}");
                 LogLine("AUSLÖSER", $"Zu schnell ({st.SpeedKmh} km/h bei {st.SpeedLimit})", _muted);
                 string limitInfo = st.SpeedLimit > 0
                     ? $"Der Bus fährt {st.SpeedKmh} km/h bei erlaubten {st.SpeedLimit} km/h."
                     : $"Das System meldet eine Tempolimit-Überschreitung bei aktuell {st.SpeedKmh} km/h.";
                 SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
                     FunkPhrases.Speeding(GetCurrentMood(), MapTitle, sw, MyLine),
-                    $"{limitInfo} Kurzer, kollegialer Hinweis der Leitstelle, dass er zu schnell ist und langsamer fahren soll.",
+                    $"{limitInfo} {spdEsc}",
                     FunkVoiceRole.Leitstelle, _amber, FunkPhrases.MoodRate(GetCurrentMood()));
             }
             else
@@ -3456,21 +3582,28 @@ public class MainForm : Form
             AdjustStress(-15);
             string dest = string.IsNullOrWhiteSpace(st.EndStop) ? "Endhaltestelle" : st.EndStop;
             FunkDebugLog.Write("TRIGGER", $"TourEnd dest={dest}");
+            string tourEndSit = Pick(
+                $"Wagen {MyWagon} hat die Endhaltestelle {dest} auf Linie {MyLine} erreicht – gib kurz frei für die Wendezeit und wünsch eine entspannte Pause.",
+                $"Ankunft von Wagen {MyWagon} am Endpunkt {dest} (Linie {MyLine}) bestätigen – wünsch ihm kurz Zeit für einen Kaffee oder zum Durchatmen.",
+                $"Bestätige Wagen {MyWagon} knapp und freundlich, dass die Runde bis {dest} sauber im System abgeschlossen ist und er kurz Pause machen kann.",
+                $"Wagen {MyWagon} ist an {dest} angekommen – sag kurz danke für die Runde auf der {MyLine} und wünsch eine ruhige Pause.");
             SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
             FunkPhrases.TourEnd(GetCurrentMood(), MapTitle, sw, MyLine, dest),
-                $"Der Fahrer hat die Endhaltestelle {dest} auf Linie {MyLine} erreicht – kurze nette Rückmeldung und gute Pause wünschen.",
+                tourEndSit,
                 FunkVoiceRole.Leitstelle, _green, FunkPhrases.MoodRate(GetCurrentMood()), stopOverride: dest, isPriority: true);
         }
 
         // 3. Verspätung (ab -5 Min), Verspätung aufgeholt & Verfrühung (ab +5 Min)
         int? offSec = ParseOffsetSeconds(st.Offset);
-                int schedLimitSec = _cfg.PctSchedule >= 80 ? 180 : (_cfg.PctSchedule >= 40 ? 300 : 420);
+        int schedLimitSec = _cfg.PctSchedule >= 85 ? 180 : (_cfg.PctSchedule >= 45 ? 300 : 420);
+        double lateCoolMin = _cfg.PctSchedule >= 85 ? 3.5 : (_cfg.PctSchedule >= 45 ? 6.5 : 10.0);
+        double earlyCoolMin = _cfg.PctSchedule >= 85 ? 3.0 : (_cfg.PctSchedule >= 45 ? 6.0 : 10.0);
         if (!inPause && !onDepot && _cfg.PctSchedule > 0 && offSec != null)
         {
             if (offSec <= -schedLimitSec)
             {
                 _wasLate = true;
-                if ((DateTime.UtcNow - _lastLateCall).TotalMinutes >= 7 && Random.Shared.Next(100) < Math.Max(35, _cfg.PctSchedule))
+                if ((DateTime.UtcNow - _lastLateCall).TotalMinutes >= lateCoolMin && Random.Shared.Next(100) < Math.Max(35, _cfg.PctSchedule))
                 {
                     _lastLateCall = DateTime.UtcNow;
                     AdjustStress(15);
@@ -3496,7 +3629,7 @@ public class MainForm : Form
                     $"Der Fahrer hat seine Verspätung wieder komplett aufgeholt und ist wieder pünktlich im Plan. Kurzes Lob!",
                     FunkVoiceRole.Leitstelle, _green, FunkPhrases.MoodRate(GetCurrentMood()));
             }
-            else if (offSec >= schedLimitSec && _leftStartStop && (DateTime.UtcNow - _lastEarlyCall).TotalMinutes >= 6 && Random.Shared.Next(100) < Math.Max(35, _cfg.PctSchedule))
+            else if (offSec >= schedLimitSec && _leftStartStop && (DateTime.UtcNow - _lastEarlyCall).TotalMinutes >= earlyCoolMin && Random.Shared.Next(100) < Math.Max(35, _cfg.PctSchedule))
             {
                 _lastEarlyCall = DateTime.UtcNow;
                 AdjustStress(15);
@@ -3550,8 +3683,13 @@ public class MainForm : Form
                 : FunkPhrases.CrowdedSideStop(mood, MapTitle, sw, st.NextStop);
             LogLine("AUSLÖSER", $"Volle Haltestelle ({st.NextStopWaiting} Wartende) an {st.NextStop}", _muted);
             string src = isMainHub ? "laut Haltestellen-Kamera" : "laut Meldung vom Gegenkurs";
+            string crowdSit = Pick(
+                $"Kurze Vorwarnung an Wagen {MyWagon}: An der nächsten Haltestelle {st.NextStop} stehen {src} gerade richtig viele Fahrgäste.",
+                $"Info an Wagen {MyWagon}: Bei {st.NextStop} hat sich {src} eine größere Gruppe gesammelt – plan dort kurz etwas mehr Einsteigezeit ein.",
+                $"Hinweis für Wagen {MyWagon}: {src} ist an {st.NextStop} gerade ordentlich Betrieb am Wartehäuschen, es wird gleich voll im Bus.",
+                $"Kurz zur Info an Wagen {MyWagon}: An {st.NextStop} wartet {src} eine ganze Traube Leute auf deine Linie {MyLine}.");
             SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}", msg,
-                $"Kurzer Hinweis: An der nächsten Haltestelle {st.NextStop} warten {src} gerade ungewöhnlich viele Fahrgäste.",
+                crowdSit,
                 FunkVoiceRole.Leitstelle, _amber, lsRate, stopOverride: st.NextStop);
         }
 
@@ -3580,9 +3718,15 @@ public class MainForm : Form
                 AddTourMemory($"Anruf wegen stehengelassener Fahrgäste ({lbStop})");
                 FunkDebugLog.Write("TRIGGER", $"PeopleLeftBehind ANRUF stop={lbStop} count={_pendingLeftBehindCount}");
                 LogLine("AUSLÖSER", $"Fahrgast-Anruf: {_pendingLeftBehindCount} stehen gelassen bei {lbStop}", _muted);
+                string lbPrompt = Pick(
+                    $"In der Leitstelle hat gerade ein verärgerter Pendler angerufen: Wagen {MyWagon} sei vorhin bei {lbStop} einfach durchgefahren (aktuell {st.Onboard} Fahrgäste im Bus). Frag locker nach, was dort los war (mit 'Kommen.' beenden).",
+                    $"Hier hat gerade eine Fahrgast-Dame angerufen – sie meint, sie wäre bei {lbStop} noch angerannt und Wagen {MyWagon} wäre ihr vor der Nase weggefahren. Frag kollegial nach, ob du sie überhaupt sehen konntest (mit 'Kommen.' beenden).",
+                    $"In der Zentrale kam eine Beschwerde rein, dass {paxText} bei {lbStop} nicht mehr mitgenommen wurde (im Bus sind {st.Onboard} Leute). Frag kurz nach, ob die Tür gezickt hat oder ob niemand eingestiegen ist (mit 'Kommen.' beenden).",
+                    $"Ein Fahrgast hat sich telefonisch beschwert, weil Wagen {MyWagon} ihn bei {lbStop} stehen gelassen hat. Frag den Fahrer ruhig und kollegial nach seiner Sicht der Dinge (mit 'Kommen.' beenden)."
+                );
                 SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
-                    $"Leitstelle {MapTitle} an Wagen {sw}: Hier hat gerade {paxText} angerufen – du sollst {pronText} vorhin bei {lbStop} stehen gelassen haben. Hast du {pronText} übersehen? Kommen.",
-                    $"In der Leitstelle hat gerade {paxText} angerufen und sich beschwert, dass Wagen {MyWagon} {pronText} vorhin an der Haltestelle {lbStop} stehen gelassen hat (im Bus sind aktuell {st.Onboard} Fahrgäste). Kurz locker nachfragen, ob er bzw. sie übersehen wurde oder kein Platz mehr im Bus war.",
+                    $"Leitstelle {MapTitle} an Wagen {sw}: Hier hat gerade {paxText} angerufen – du sollst {pronText} vorhin bei {lbStop} stehen gelassen haben. Was war da los? Kommen.",
+                    lbPrompt,
                     FunkVoiceRole.Leitstelle, _amber, lsRate, stopOverride: lbStop);
             }
             if (st.TempBad && (DateTime.UtcNow - _lastTempWarn).TotalMinutes >= 15)
@@ -3611,9 +3755,14 @@ public class MainForm : Form
             AddTourMemory($"Bus gut voll ({st.Onboard} Fahrgäste)");
             LogLine("AUSLÖSER", $"Bus voll ({st.Onboard} Fahrgäste)", _muted);
             FunkDebugLog.Write("TRIGGER", $"FullBus pax={st.Onboard}");
+            string fullSit = Pick(
+                $"Der Bus von Wagen {MyWagon} ist mit {st.Onboard} Fahrgästen richtig gut gefüllt. Frag kurz und kollegial, ob ein Verstärker geschickt werden soll (mit 'Kommen.' beenden).",
+                $"Wagen {MyWagon} meldet laut Zählsystem schon {st.Onboard} Leute an Bord. Frag kurz nach, ob du einen E-Wagen hinterherschicken sollst oder ob es noch passt (mit 'Kommen.' beenden).",
+                $"Bei Wagen {MyWagon} wird es mit {st.Onboard} Fahrgästen langsam eng. Frag locker, ob du noch alle mitkriegst oder Unterstützung brauchst (mit 'Kommen.' beenden).",
+                $"Im System leuchtet bei Wagen {MyWagon} hohe Auslastung ({st.Onboard} Fahrgäste) auf. Frag kurz, ob ein Verstärkerwagen sinnvoll wäre (mit 'Kommen.' beenden).");
             SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
             FunkPhrases.FullBus(mood, MapTitle, sw, MyLine),
-                $"Der Bus ist mit {st.Onboard} Fahrgästen richtig gut gefüllt. Kurzer kollegialer Hinweis ob ein Verstärker gebraucht wird.",
+                fullSit,
                 FunkVoiceRole.Leitstelle, _amber, lsRate);
         }
 
@@ -3632,6 +3781,7 @@ public class MainForm : Form
                 _lastColleagueSeed = pSeed;
                 _lastColleagueRole = pRole;
                 _lastColleagueTime = DateTime.UtcNow;
+                _lastColleagueWasMeet = false;
                 string nearSw = nearBus.Wagon;
                 string pMsg = Pick(
                     $"Hey Wagen {sw}, hier Wagen {nearSw}! Hab dich gerade vorbeifahren sehen – gute Fahrt, Kollege! Ende.",
@@ -3639,8 +3789,16 @@ public class MainForm : Form
                     $"Na Wagen {sw}, hier ist {nearSw} – hab dich eben gegrüßt! Komm gut durch die {MyLine}, Ende.",
                     $"Wagen {nearSw} an Wagen {sw}: Hab dich gerade an der Strecke gesehen, alles ruhig bei dir? Gute Weiterfahrt, Ende."
                 );
+                string passPrompt = Pick(
+                    $"Du fährst gerade im Gegenverkehr an deinem Kollegen (Wagen {sw}) vorbei. Wink ihm kurz rüber und wünsch ihm locker eine ruhige Schicht (keine Frage, mit 'Ende.' beenden).",
+                    $"Du fährst gerade im Gegenverkehr an deinem Kollegen (Wagen {sw}) auf der Linie {MyLine} vorbei. Mach einen ganz kurzen, kumpelhaften Spruch über die Strecke oder die Zeit und wünsch gute Fahrt (mit 'Ende.' beenden).",
+                    $"Du fährst gerade an deinem Kollegen (Wagen {sw}) vorbei. Frag ihn kurz und locker, ob der Verkehr in deiner Fahrtrichtung voraus frei ist (mit 'Kommen.' beenden).",
+                    $"Du fährst gerade an deinem Kollegen (Wagen {sw}) vorbei. Sag kurz hallo und frag locker, wie seine Schicht heute läuft (mit 'Kommen.' beenden).",
+                    $"Du fährst gerade an deinem Kollegen (Wagen {sw}) vorbei. Sag ihm kurz grinsend, dass du ihn eben noch rechtzeitig erkannt hast und wünsch ihm knitterfreie Fahrt (mit 'Ende.' beenden).",
+                    $"Du fährst gerade an deinem Kollegen (Wagen {sw}) vorbei. Grüß ihn kurz und wünsch ihm später eine entspannte Pause auf dem Hof (mit 'Ende.' beenden)."
+                );
                 SpeakLiveOrFallback($"WAGEN {nearBus.Wagon} ({nearBus.DistM}m)", pMsg,
-                    $"Du fährst gerade im Gegenverkehr an deinem Kollegen (Wagen {sw}) vorbei und grüßt ihn kurz und locker über Funk.",
+                    passPrompt,
                     pRole, _cyan, pRate, pSeed, nearBus.DistM, asColleague: true, colleagueWagonSpoken: nearSw);
                 RegisterWagonRadio(nearBus.Wagon, pMsg);
             }
@@ -3691,14 +3849,27 @@ public class MainForm : Form
             (DateTime.UtcNow - _lastLostFoundAsk).TotalMinutes >= 28 && Random.Shared.Next(240) == 0)
         {
             _lastLostFoundAsk = DateTime.UtcNow;
-            string lostObj = Pick("einen blauen Rucksack", "einen schwarzen Regenschirm", "einen grauen Wollschal", "ein schwarzes Brillenetui", "einen Schlüsselbund mit rotem Band");
+            string lostObj = Pick(
+                "einen blauen Rucksack", "einen schwarzen Regenschirm", "einen grauen Wollschal",
+                "ein schwarzes Brillenetui", "einen Schlüsselbund mit rotem Band", "ein Handy in einer schwarzen Hülle",
+                "eine braune Geldbörse", "weiße In-Ear-Kopfhörer", "eine schwarze Sporttasche",
+                "ein kleines Kinder-Kuscheltier", "eine graue Wollmütze", "eine volle Einkaufstüte",
+                "eine dunkle Laptoptasche", "eine silberne Thermoskanne", "eine bunte Schulmappe",
+                "eine grüne Regenjacke", "ein Paar schwarze Lederhandschuhe", "einen Fahrradhelm",
+                "ein kleines Päckchen", "einen schwarzen Gehstock", "ein Taschenbuch",
+                "eine Kinder-Trinkflasche", "eine kleine Powerbank", "ein Ausweis-Mäppchen",
+                "einen roten Turnbeutel");
             string whereLost = !string.IsNullOrWhiteSpace(st.CurStop) ? CleanStopName(st.CurStop) : CleanStopName(ActiveStop);
             SetPromptContext("lostfound");
             LogLine("AUSLÖSER", $"Fundsachen-Nachfrage für deinen Bus ({lostObj})", _muted);
             FunkDebugLog.Write("TRIGGER", $"PlayerLostFound item={lostObj}");
+            string lostPrompt = Pick(
+                $"Ein Fahrgast hat gerade angerufen, weil der Fahrgast selbst (NICHT der Fahrer!) vorhin im Bus von Wagen {MyWagon} hinten {lostObj} liegen gelassen hat. Frag den Fahrer kurz, ob er am nächsten Halt nachschauen kann, ob {lostObj} noch im Bus liegt (mit Fragezeichen und 'Kommen.' beenden!).",
+                $"Kurze Fundsachen-Anfrage an Wagen {MyWagon}: Eine etwas aufgeregte Kundin vermutet, dass sie vorhin auf den hinteren Sitzen {lostObj} vergessen hat. Frag den Fahrer kurz, ob er beim nächsten Stopp mal schauen kann (mit Fragezeichen und 'Kommen.' beenden!).",
+                $"Bei der Leitstelle ging gerade eine Verlustmeldung ein: Ein Fahrgast vermisst {lostObj} aus Wagen {MyWagon}. Frag den Fahrer locker, ob er am nächsten Halt kurz durch den Gang gucken kann (mit Fragezeichen und 'Kommen.' beenden!).");
             SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
                 $"Wagen {sw}, hier hat gerade ein Fahrgast angerufen – er glaubt, er hat bei dir hinten {lostObj} liegen lassen. Schau am nächsten Halt mal kurz nach, kommen.",
-                $"Ein Fahrgast hat angerufen und vermutet, dass er vorhin bei Wagen {MyWagon} hinten im Fahrgastraum {lostObj} vergessen hat. Bitte den Fahrer kurz, am nächsten Halt nachzuschauen und Bescheid zu geben.",
+                lostPrompt,
                 FunkVoiceRole.Leitstelle, _amber, lsRate, stopOverride: whereLost);
         }
 
@@ -3722,18 +3893,58 @@ public class MainForm : Form
                 _lastColleagueSeed = mSeed;
                 _lastColleagueRole = mRole;
                 _lastColleagueTime = DateTime.UtcNow;
+                _lastColleagueWasMeet = true;
                 string badgeM = FormatLineBadge(meetBus.Line);
                 LogLine("AUSLÖSER", $"Anschluss-Bus {meetBus.Wagon} ({badgeM}) an {nxtClean}", _muted);
                 FunkDebugLog.Write("TRIGGER", $"MeetConnection wagon={meetBus.Wagon} line={meetBus.Line} stop={nxtClean} dist={meetBus.DistM}m");
-                string fbMeet = $"Hey {MyWagon}, hier ist {meetBus.Wagon} auf der {meetBus.Line} an {nxtClean} – habe hier noch Umsteiger für deine {MyLine}, kommst du gleich? Kommen.";
+                string fbMeet = $"Hey {MyWagon}, hier ist {meetBus.Wagon} auf der {meetBus.Line} an {nxtClean} – ich fahre gleich ab, hast du noch Umsteiger für mich oder kann ich los? Kommen.";
+                string meetSit = Pick(
+                    $"Du stehst mit Wagen {meetBus.Wagon} (Linie {meetBus.Line}) gerade an der Haltestelle {nxtClean} und musst gleich abfahren. Frag deinen Kollegen in Wagen {MyWagon} (Linie {MyLine}) kurz, ob er noch Umsteiger für deine Linie {meetBus.Line} an Bord hat und ob du kurz auf ihn warten sollst (mit 'Kommen.' beenden).",
+                    $"Du stehst mit Wagen {meetBus.Wagon} (Linie {meetBus.Line}) an {nxtClean} und hast gleich Abfahrt. Frag Wagen {MyWagon} locker, ob er gleich da ist und noch Anschluss-Fahrgäste für dich hat oder ob du pünktlich losfahren kannst (mit 'Kommen.' beenden).",
+                    $"Du kommst mit Wagen {meetBus.Wagon} (Linie {meetBus.Line}) gerade an {nxtClean} an und hast noch zwei Umsteiger für die Linie {MyLine} von Wagen {MyWagon}. Frag ihn kurz, ob ER dort eine Minute auf deine Umsteiger warten kann (mit 'Kommen.' beenden).",
+                    $"Du stehst mit Wagen {meetBus.Wagon} (Linie {meetBus.Line}) am Knotenpunkt {nxtClean}. Frag deinen Kollegen in Wagen {MyWagon} (Linie {MyLine}) kurz, ob noch jemand aus seinem Bus in deine {meetBus.Line} umsteigen will (mit 'Kommen.' beenden)."
+                );
                 SpeakLiveOrFallback($"WAGEN {meetBus.Wagon} ({badgeM})", fbMeet,
-                    $"Du stehst mit Wagen {meetBus.Wagon} (Linie {meetBus.Line}) gerade an der Haltestelle {nxtClean} und hast Umsteiger für deinen Kollegen in Wagen {MyWagon} (Linie {MyLine}). Frag ihn kurz, ob er gleich da ist bzw. ob du kurz warten sollst.",
+                    meetSit,
                     mRole, _cyan, mRate, mSeed, meetBus.DistM, stopOverride: nxtClean, asColleague: true, colleagueWagonSpoken: meetBus.Wagon, wagonId: meetBus.Wagon);
                 RegisterWagonRadio(meetBus.Wagon, fbMeet);
             }
         }
 
         if (!string.IsNullOrWhiteSpace(st.CurStop)) _lastActiveStop = CleanStopName(st.CurStop);
+
+        // 7e. Echtes Fahrgast-Feedback (Lob bei sauberer Fahrt ODER Beschwerde bei ruppiger Fahrt, 28 Min Cooldown)
+        if (!inPause && !onDepot && !_llm.IsGenerating && st.TourActive && _hadPassengersThisTour &&
+            (DateTime.UtcNow - _tourStartedUtc).TotalMinutes >= 6 &&
+            (DateTime.UtcNow - _lastPaxFeedbackCall).TotalMinutes >= 28 && Random.Shared.Next(260) == 0)
+        {
+            int tourDmg = Math.Max(0, st.Accidents - _tourStartAccidents) + Math.Max(0, st.PropertyDamages - _tourStartPropDamages);
+            int tourCurbs = Math.Max(0, st.Curbstones - _tourStartCurbs);
+            bool roughRide = _tourHardBrakeEvents >= 2 || tourCurbs >= 3;
+            bool cleanRide = tourDmg == 0 && _tourHardBrakeEvents == 0 && tourCurbs == 0 && (offSec == null || Math.Abs(offSec.Value) <= 180);
+
+            if (roughRide)
+            {
+                _lastPaxFeedbackCall = DateTime.UtcNow;
+                LogLine("AUSLÖSER", "Fahrgast-Anruf: Beschwerde über ruppige Fahrweise", _muted);
+                FunkDebugLog.Write("TRIGGER", $"PaxComplaintRough brakes={_tourHardBrakeEvents} curbs={tourCurbs}");
+                SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
+                    $"Wagen {sw}, hier hat sich gerade ein Fahrgast telefonisch über deinen recht ruppigen Fahrstil beschwert – fahr bitte etwas sanfter, Ende.",
+                    $"Ein Fahrgast aus Wagen {MyWagon} hat in der Leitstelle angerufen und sich über scharfes Bremsen und unruhige Fahrweise beschwert. Kurzer, klarer Hinweis an den Fahrer, etwas sanfter zu fahren (mit 'Ende.' beenden).",
+                    FunkVoiceRole.Leitstelle, _amber, lsRate);
+            }
+            else if (cleanRide)
+            {
+                _lastPaxFeedbackCall = DateTime.UtcNow;
+                AdjustStress(-15);
+                LogLine("AUSLÖSER", "Fahrgast-Anruf: Lob für deine ruhige Fahrweise", _muted);
+                FunkDebugLog.Write("TRIGGER", "PaxPraiseCleanRide");
+                SpeakLiveOrFallback($"LEITSTELLE {MapTitle.ToUpperInvariant()}",
+                    $"Schöne Info für dich, Wagen {sw}: Ein Fahrgast hat gerade angerufen und deine ruhige, freundliche Fahrweise gelobt. Weiter so, Ende!",
+                    $"Mal was Positives: Ein Fahrgast von Linie {MyLine} hat angerufen und ausdrücklich die ruhige, angenehme und pünktliche Fahrweise von Wagen {MyWagon} gelobt! Gib das Lob kurz und herzlich weiter (mit 'Ende.' beenden).",
+                    FunkVoiceRole.Leitstelle, _green, 1.0);
+            }
+        }
 
         // 8. Echter KI-Bus Hintergrund-Funk
         if (_cfg.AiChatter && DateTime.UtcNow >= _nextAiCall)

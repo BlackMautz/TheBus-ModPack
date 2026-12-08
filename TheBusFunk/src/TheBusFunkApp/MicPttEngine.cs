@@ -337,7 +337,11 @@ public sealed class MicPttEngine : IDisposable
             try { if (File.Exists(outTxtPath)) File.Delete(outTxtPath); } catch { }
 
             string dyn = (DynamicContext ?? "").Replace("\"", "").Trim();
-            string prompt = $"Betriebsfunk, Leitstelle, Wagen, Linie, Haltestelle, Verspätung, Stau, Kommen, Ende. {dyn} Rückstau Unfall Hilfe Werkstattwagen Pause Wendezeit Feierabend Funkprobe Fahrplan pünktlich Verstanden Kaffee Toilette Hunger Currywurst Döner Pizza Hallo Chat Stream Moin";
+            string prompt = $"Betriebsfunk Leitstelle Zentrale Wagen Linie Haltestelle Endhaltestelle Betriebshof. {dyn} " +
+                            "Jap, alles in Ordnung, alles klar, verstanden, negativ, fahrbereit, kein Problem, gute Fahrt, Kommen, Ende. " +
+                            "rote Ampel, Ampel, Stau, Rückstau, Falschparker, Baustelle, Umleitung, Sperrung, Blitzer, Gegenverkehr, Bahnübergang, Glätte, Regen. " +
+                            "Vollbremsung, Haltestellenbremse, Warnblinker, Türstörung, Druckluft, Ladekabel, Bordstein, Lackkratzer, Sachschaden, Unfall, Werkstattwagen, Abschleppwagen, Tauschbus, einrücken. " +
+                            "Verspätung, Verfrühung, pünktlich, Pause, Wendezeit, Ablöser, Feierabend, Verstärker, Umsteiger, Anschluss, Fahrgäste, Rollstuhl, Schulklasse, Fundsache, Regenschirm, Rucksack, Polizei, Rettungswagen, Kontrolleure, Lagebericht, Briefing.";
             var psi = new ProcessStartInfo
             {
                 FileName = _whisperExe,
